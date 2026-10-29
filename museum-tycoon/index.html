@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0f0e0c">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Museum Tycoon: Art Empire — paint, get reviewed by critics, negotiate with collectors and grow a tiny gallery into a world-famous museum. Plays in the browser on desktop and mobile.">
+  <title>Museum Tycoon: Art Empire</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+  <div id="app">
+    <div id="viewport"></div>
+    <div id="loading">
+      <h1>Museum Tycoon: <span>Art Empire</span></h1>
+      <div class="tag">Paint · Exhibit · Negotiate · Build</div>
+      <div class="lbar"><i></i></div>
+      <noscript><div class="err">This game needs JavaScript enabled.</div></noscript>
+    </div>
+  </div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

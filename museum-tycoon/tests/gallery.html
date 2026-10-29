@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Painting generator gallery</title>
+<style>body{background:#1a1816;color:#ddd;font:12px sans-serif;margin:8px} .row{display:flex;gap:6px;margin-bottom:6px;align-items:center} .row b{width:90px} img{height:120px;border:2px solid #000}</style></head>
+<body><div id="out"></div>
+<script type="module">
+import { renderPainting } from '../js/systems/paintgen.js';
+import { STYLES, THEMES, PALETTES } from '../js/data/art.js';
+const out = document.getElementById('out');
+const params = new URLSearchParams(location.search);
+const styles = (params.get('styles') || Object.keys(STYLES).join(',')).split(',');
+const themes = (params.get('themes') || Object.keys(THEMES).join(',')).split(',');
+const t0 = performance.now();
+let n = 0;
+for (const style of styles) {
+  const row = document.createElement('div'); row.className = 'row';
+  row.innerHTML = `<b>${style}</b>`;
+  themes.forEach((theme, i) => {
+    const th = THEMES[theme];
+    const pal = th.palettes[(i + style.length) % th.palettes.length];
+    const p = { id: 'x' + n, seed: 1000 + n * 7919, style, theme, palette: pal, brush: STYLES[style].brushes[0], technique: STYLES[style].techniques[0], material: 'linen', orient: th.orient, finesse: 0.8, artist: 'Ana Silva', createdDay: 3 };
+    n++;
+    const c = renderPainting(p, Number(params.get('px') || 256));
+    const img = new Image(); img.src = c.toDataURL('image/jpeg', 0.9); img.title = `${style} ${theme} ${pal}`;
+    row.appendChild(img);
+  });
+  out.appendChild(row);
+}
+document.title = 'done ' + Math.round(performance.now() - t0) + 'ms for ' + n;
+</script></body></html>

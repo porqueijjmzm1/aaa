@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset="utf-8"><title>World test</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.min.js" } }</script>
+<style>html,body{margin:0;height:100%;background:#000} #v{position:fixed;inset:0}</style></head>
+<body><div id="v"></div>
+<script type="module">
+import { EventBus } from '../js/core/eventbus.js';
+import { newGameState } from '../js/systems/state.js';
+import { Game } from '../js/systems/game.js';
+import { World } from '../js/world/scene.js';
+import { DEFAULT_PARAMS } from '../js/systems/painting.js';
+import { STYLES, THEMES } from '../js/data/art.js';
+const q = new URLSearchParams(location.search);
+const st = newGameState({ seed: 5 });
+st.money = 5e6;
+st.prestige.level = Number(q.get('lvl') || 5); st.prestige.points = 9000;
+if (q.get('big')) {
+  st.museum.cells['0:1:0'] = { type: 'shop' }; st.museum.cells['0:3:0'] = { type: 'cafe' };
+  st.museum.cells['0:1:1'] = { type: 'luxury' }; st.museum.cells['0:3:1'] = { type: 'glass' };
+  st.museum.cells['0:2:2'] = { type: 'atrium' }; st.museum.cells['1:2:2'] = { type: 'gallery' };
+  st.museum.cells['0:1:2'] = { type: 'vip' }; st.museum.cells['0:3:2'] = { type: 'event' };
+  st.museum.cells['1:1:2'] = { type: 'gallery' };
+}
+for (const [k, v] of Object.entries(JSON.parse(q.get('up') || '{}'))) st.museum.upgrades[k] = v;
+const bus = new EventBus();
+const settings = { quality: q.get('q') || 'high' };
+const game = new Game(st, bus, settings);
+const styles = Object.keys(STYLES), themes = Object.keys(THEMES);
+let i = 0;
+for (const slot of game.layout.slots) {
+  const params = { ...DEFAULT_PARAMS, style: styles[i % styles.length], theme: themes[(i * 3) % themes.length], frame: ['simple', 'gold', 'black', 'baroque', 'float'][i % 5], size: ['small', 'medium', 'large', 'monumental'][i % 4] };
+  params.palette = THEMES[params.theme].palettes[0];
+  st.sessionsUsed = 0;
+  const r = game.paint(params, { composition: 0.9, color: 0.9, detail: 0.9 });
+  if (r.painting) game.hang(r.painting.id, slot.id);
+  i++;
+}
+st.time.minutes = Number(q.get('t') || 13 * 60);
+const world = new World(document.getElementById('v'), game, settings, bus);
+world.rebuild();
+if (q.get('walk')) world.rig.setMode('walk', { x: 0, z: -9, yaw: 0 });
+if (q.get('yaw')) { world.rig.want.yaw = world.rig.yaw = Number(q.get('yaw')); }
+if (q.get('dist')) { world.rig.want.dist = world.rig.dist = Number(q.get('dist')); }
+if (q.get('studio')) world.setMode('studio');
+let last = performance.now(), frames = 0;
+const simSecs = Number(q.get('sim') || 25);
+// fast-forward the simulation so visitors are inside
+for (let k = 0; k < simSecs * 10; k++) game.tick(0.1);
+st.time.minutes = Number(q.get('t') || 13 * 60);
+function loop(t) {
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  game.tick(dt); world.update(dt); world.render();
+  frames++;
+  const stopAt = Number(q.get('frames') || 40);
+  if (frames === stopAt) { document.title = 'ready ' + Math.round(world.fps.value) + 'fps agents=' + game.sim.agents.length + ' calls=' + world.renderer.info.render.calls + ' tris=' + world.renderer.info.render.triangles; return; }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script></body></html>
