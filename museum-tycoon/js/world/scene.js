@@ -1,7 +1,7 @@
 // World: renderer, sky, day/night lighting, environment, picking, effects and
 // switching between the museum and the studio scene.
 import * as THREE from 'three';
-import { RoomEnvironment } from '../../vendor/RoomEnvironment.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CameraRig } from './camera.js';
 import { Museum3D } from './museum3d.js';
 import { NPCManager } from './npc3d.js';

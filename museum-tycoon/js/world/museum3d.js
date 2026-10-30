@@ -1,7 +1,7 @@
 // Builds the physical museum from the layout and upgrades: walls, floors,
 // furniture, facade, scenery and the framed paintings themselves.
 import * as THREE from 'three';
-import { mergeGeometries } from '../../vendor/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CELL, HALF, WALL_T, WALL_H, FLOOR_H, DOOR_W, DOOR_H, ENTRANCE_W, parseKey, cellCenter, COLS, ROWS } from '../systems/layout.js';
 import { FRAMES } from '../data/art.js';
 import { canvasMeters } from '../systems/painting.js';
