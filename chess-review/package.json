@@ -1,0 +1,24 @@
+{
+  "name": "revisao-infinita",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Revisão infinita das suas partidas do Chess.com: seus erros viram puzzles com repetição espaçada.",
+  "scripts": {
+    "assets": "node scripts/copy-assets.mjs",
+    "predev": "npm run assets",
+    "dev": "vite",
+    "prebuild": "npm run assets",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "cm-chessboard": "^8.15.8",
+    "stockfish": "18.0.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^7.0.0"
+  }
+}

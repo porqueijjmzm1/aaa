@@ -1,0 +1,210 @@
+// Persistência local (localStorage). Nada sai do navegador.
+
+export type TimeClass = "bullet" | "blitz" | "rapid" | "daily";
+export type Severity = "blunder" | "mistake" | "inaccuracy";
+
+export interface Settings {
+  lang: "pt" | "en";
+  sound: boolean;
+  volume: number; // 0..1
+  voice: boolean;
+  voiceURI: string; // "" = padrão
+  voiceRate: number; // 0.6..1.6
+  depth: number;
+  includeInaccuracies: boolean;
+  timeClasses: TimeClass[];
+  gamesToSync: number;
+  autoSync: boolean;
+  boardTheme: "green" | "brown" | "blue";
+}
+
+export interface GameRecord {
+  id: string; // url da partida
+  url: string;
+  pgn: string;
+  endTime: number; // ms
+  timeClass: TimeClass;
+  timeControl: string;
+  userColor: "w" | "b";
+  opponent: string;
+  opponentRating: number;
+  userRating: number;
+  result: "win" | "loss" | "draw";
+  status: "pending" | "analyzed" | "error";
+  puzzleCount: number;
+}
+
+export interface SRS {
+  reps: number; // acertos seguidos
+  ease: number;
+  interval: number; // dias
+  due: number; // timestamp ms
+  lapses: number;
+  seen: number;
+  lastSeen: number;
+  lastResult: "" | "correct" | "hint" | "wrong";
+}
+
+/** Score do ponto de vista das brancas. */
+export interface Score {
+  cp?: number;
+  mate?: number;
+}
+
+export interface Puzzle {
+  id: string;
+  gameId: string;
+  fen: string; // posição antes do lance do usuário
+  prevFen?: string; // posição antes do último lance do adversário (para animar)
+  prevMove?: string;
+  color: "w" | "b"; // quem joga (o usuário)
+  solution: string[]; // lances UCI alternando usuário/adversário (começa com o usuário)
+  alts: string[]; // outros lances do usuário quase tão bons quanto a solução (aceitos de cara)
+  line: string[]; // continuação principal do Stockfish a partir da posição (UCI)
+  isMate: boolean;
+  played: string; // UCI do lance da partida
+  playedSan: string;
+  bestSan: string;
+  refutation: string[]; // melhor resposta do adversário após o erro (UCI)
+  before: Score;
+  after: Score;
+  loss: number; // perda em % de vitória
+  severity: Severity;
+  missedWin: boolean;
+  moveNumber: number;
+  phase: "opening" | "middlegame" | "endgame";
+  opponent: string;
+  opponentRating: number;
+  timeClass: TimeClass;
+  date: number;
+  gameUrl: string;
+  createdAt: number;
+  srs: SRS;
+}
+
+export interface Stats {
+  streak: number;
+  bestStreak: number;
+  day: string; // YYYY-MM-DD
+  solvedToday: number;
+  attemptsToday: number;
+}
+
+const K = {
+  settings: "ri.settings",
+  user: "ri.user",
+  games: "ri.games",
+  puzzles: "ri.puzzles",
+  stats: "ri.stats",
+  lastSync: "ri.lastSync",
+};
+
+const defaultSettings: Settings = {
+  lang: "pt",
+  sound: true,
+  volume: 0.7,
+  voice: true,
+  voiceURI: "",
+  voiceRate: 1.05,
+  depth: 12,
+  includeInaccuracies: false,
+  timeClasses: ["bullet", "blitz", "rapid", "daily"],
+  gamesToSync: 25,
+  autoSync: true,
+  boardTheme: "green",
+};
+
+function read<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function write(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    // Quota cheia: descarta o PGN das partidas já analisadas e tenta de novo.
+    if (key !== K.games) {
+      const games = getGames().map((g) => (g.status === "analyzed" ? { ...g, pgn: "" } : g));
+      localStorage.setItem(K.games, JSON.stringify(games));
+      localStorage.setItem(key, JSON.stringify(value));
+    } else throw e;
+  }
+}
+
+let settingsCache: Settings | null = null;
+export function settings(): Settings {
+  if (!settingsCache) settingsCache = { ...defaultSettings, ...read<Partial<Settings>>(K.settings, {}) };
+  return settingsCache;
+}
+export function saveSettings(patch: Partial<Settings>) {
+  settingsCache = { ...settings(), ...patch };
+  write(K.settings, settingsCache);
+}
+
+export function getUser(): string {
+  return read<string>(K.user, "");
+}
+export function setUser(u: string) {
+  write(K.user, u);
+}
+
+export function getGames(): GameRecord[] {
+  return read<GameRecord[]>(K.games, []);
+}
+export function saveGames(games: GameRecord[]) {
+  write(K.games, games);
+}
+export function upsertGame(game: GameRecord) {
+  const games = getGames();
+  const i = games.findIndex((g) => g.id === game.id);
+  if (i >= 0) games[i] = game;
+  else games.push(game);
+  saveGames(games);
+}
+
+let puzzleCache: Puzzle[] | null = null;
+export function getPuzzles(): Puzzle[] {
+  if (!puzzleCache) puzzleCache = read<Puzzle[]>(K.puzzles, []);
+  return puzzleCache;
+}
+export function savePuzzles(p: Puzzle[]) {
+  puzzleCache = p;
+  write(K.puzzles, p);
+}
+export function addPuzzles(list: Puzzle[]) {
+  const existing = new Set(getPuzzles().map((p) => p.id));
+  savePuzzles([...getPuzzles(), ...list.filter((p) => !existing.has(p.id))]);
+}
+export function updatePuzzle(p: Puzzle) {
+  savePuzzles(getPuzzles().map((x) => (x.id === p.id ? p : x)));
+}
+
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+export function getStats(): Stats {
+  const s = read<Stats>(K.stats, { streak: 0, bestStreak: 0, day: today(), solvedToday: 0, attemptsToday: 0 });
+  if (s.day !== today()) return { ...s, day: today(), solvedToday: 0, attemptsToday: 0 };
+  return s;
+}
+export function saveStats(s: Stats) {
+  write(K.stats, s);
+}
+
+export function getLastSync(): number {
+  return read<number>(K.lastSync, 0);
+}
+export function setLastSync(ts: number) {
+  write(K.lastSync, ts);
+}
+
+export function resetAll() {
+  for (const k of [K.user, K.games, K.puzzles, K.stats, K.lastSync]) localStorage.removeItem(k);
+  puzzleCache = null;
+}
