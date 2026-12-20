@@ -1,12 +1,13 @@
 // Revisão de partida lance a lance: classificação, barra de avaliação, gráfico e narração do treinador.
 import { Chess } from "chess.js";
 import { Board, ARROW } from "./board";
-import { reviewCoach, CLASS_INFO, CLASS_ORDER, className, isBad, msgToHtml, speak, stopSpeaking, figurine, type Msg } from "./coach";
+import { reviewCoach, CLASS_ORDER, className, isBad, msgToHtml, speak, stopSpeaking, figurine, type Msg } from "./coach";
 import { winPct, formatScore } from "./engine";
 import { t, locale } from "./i18n";
 import { getGames, getReview, getPuzzles, getUser, settings, saveSettings, type GameRecord, type GameReview, type MoveClass, type Score } from "./storage";
-import { analyzeNow } from "./sync";
+import { analyzeNow, ensurePgn } from "./sync";
 import { coachAvatar, setMood } from "./avatar";
+import { clsIcon } from "./icons";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +37,16 @@ export class ReviewView {
     const review = getReview(game.id);
     if (!review) return this.renderNeedsAnalysis();
     this.review = review;
-    this.render();
+    if (game.pgn) return this.render();
+    // revisão salva mas sem os lances (economia de espaço): baixa de novo
+    this.root.innerHTML = `<p class="muted"><span class="spinner"></span> ${t("loadingGame")}</p>`;
+    ensurePgn(game)
+      .then((g) => {
+        if (this.destroyed) return;
+        this.game = g;
+        this.render();
+      })
+      .catch(() => (this.root.innerHTML = `<p class="error">${t("networkError")}</p>`));
   }
 
   unmount() {
@@ -57,17 +67,18 @@ export class ReviewView {
       <section class="needs">
         <h1>${t("gameReview")}</h1>
         <p>${t("vs")} <b>${esc(g.opponent)}</b> (${g.opponentRating}) · ${new Date(g.endTime).toLocaleDateString(locale())}</p>
-        <p class="muted">${g.pgn ? t("reviewNeedsAnalysis") : t("reviewNoPgn")}</p>
-        ${g.pgn ? `<button class="btn primary big" id="go">⚡ ${t("analyzeNow")}</button><div id="prog"></div>` : ""}
+        <div class="needs-coach"><div class="avatar">${coachAvatar()}</div><div class="bubble"><p>${t("analyzingGame")}</p></div></div>
+        <button class="btn primary big hidden" id="go">⚡ ${t("analyzeNow")}</button><div id="prog"></div>
       </section>`;
     const go = this.root.querySelector<HTMLButtonElement>("#go");
     if (!go) return;
-    go.onclick = async () => {
+    setMood("think");
+    const start = async () => {
       go.disabled = true;
       const prog = this.$("#prog");
       try {
         this.review = await analyzeNow(g.id, (ply, total) => {
-          if (!this.destroyed) prog.innerHTML = `<div class="progress"><div style="width:${Math.round((ply / total) * 100)}%"></div></div><p><span class="spinner"></span> ${t("move")} ${Math.floor(ply / 2) + 1}</p>`;
+          if (!this.destroyed) prog.innerHTML = `<div class="progress"><div style="width:${Math.round((ply / total) * 100)}%"></div></div><p><span class="spinner"></span> ${t("move")} ${Math.floor(ply / 2) + 1} / ${Math.ceil(total / 2)}</p>`;
         });
         if (this.destroyed) return;
         this.game = getGames().find((x) => x.id === g.id)!;
@@ -75,8 +86,11 @@ export class ReviewView {
       } catch {
         prog.innerHTML = `<p class="error">${t("networkError")}</p>`;
         go.disabled = false;
+        go.classList.remove("hidden");
       }
     };
+    go.onclick = () => void start();
+    void start();
   }
 
   private render() {
@@ -166,7 +180,7 @@ export class ReviewView {
       .map(
         (c) => `<tr>
           <td class="cnt" data-c="${c}" data-side="${me}">${count(me, c) || ""}</td>
-          <td><span class="cls cls-${c}">${CLASS_INFO[c].sym}</span> ${className(c)}</td>
+          <td><span class="cls-row">${clsIcon(c)} ${className(c)}</span></td>
           <td class="cnt" data-c="${c}" data-side="${opp}">${count(opp, c) || ""}</td></tr>`,
       )
       .join("");
@@ -185,7 +199,7 @@ export class ReviewView {
       const white = startBlack ? i % 2 === 1 : i % 2 === 0;
       if (white || i === 0) html += `<span class="num">${firstNum + Math.floor((i + (startBlack ? 1 : 0)) / 2)}.${!white ? ".." : ""}</span>`;
       const m = ms[i];
-      html += `<span class="mv" data-p="${i + 1}"><span class="cls cls-${m.c}" title="${className(m.c)}">${CLASS_INFO[m.c].sym}</span>${figurine(m.s)}</span>`;
+      html += `<span class="mv" data-p="${i + 1}"><span title="${className(m.c)}">${clsIcon(m.c)}</span>${figurine(m.s)}</span>`;
     }
     return html;
   }
@@ -328,10 +342,10 @@ export class ReviewView {
     const white = this.game.userColor === "w";
     const col = white ? file : 7 - file;
     const row = white ? 7 - rank : rank;
-    badge.className = `cls-badge cls cls-${m.c}`;
-    badge.textContent = CLASS_INFO[m.c].sym;
-    badge.style.left = `calc(${(col + 1) * 12.5}% - 14px)`;
-    badge.style.top = `calc(${row * 12.5}% - 8px)`;
+    badge.className = "cls-badge";
+    badge.innerHTML = clsIcon(m.c);
+    badge.style.left = `calc(${(col + 1) * 12.5}% - 21px)`;
+    badge.style.top = `calc(${row * 12.5}% - 11px)`;
 
     const isUser = ((p - 1) % 2 === 0 ? "w" : "b") === this.game.userColor;
     const puzzle = isUser && isBad(m.c) ? getPuzzles().find((z) => z.id === `${this.game.id}#${p - 1}`) : undefined;

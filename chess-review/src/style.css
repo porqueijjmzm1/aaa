@@ -318,3 +318,83 @@ html, body { overflow-x: clip; }
 .list { overflow-x: auto; }
 .board-row { overflow: visible; }
 .board-row > *, .train > *, .review > * { min-width: 0; }
+
+/* ícones de classificação */
+.ci { width: 20px; height: 20px; display: inline-block; vertical-align: middle; flex: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+.moves .mv .ci { width: 19px; height: 19px; }
+.cls-row { display: inline-flex; align-items: center; gap: 7px; }
+.summary .ci { width: 22px; height: 22px; }
+.cls-badge { position: absolute; width: 34px; height: 34px; z-index: 5; pointer-events: none; transition: left .2s, top .2s; animation: pop .25s ease-out; border: none; box-shadow: none; background: none; }
+.cls-badge .ci { width: 100%; height: 100%; filter: drop-shadow(0 2px 4px rgba(0,0,0,.5)); }
+.sev-ico .ci { width: 18px; height: 18px; margin-right: 4px; }
+
+/* ---------- partidas / perfil ---------- */
+.profile { max-width: 1140px; margin: 0 auto; }
+.prof-head { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
+.prof-head h1 { margin: 0; }
+.prof-head p { margin: 0; }
+.prof-ava { width: 64px; height: 64px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; font-size: 2rem; font-weight: 900; box-shadow: 0 4px 0 var(--accent-sh); }
+.prof-sync { margin-left: auto; }
+.tc-tabs a small { opacity: .7; font-weight: 600; margin-left: 2px; }
+.prof-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 14px; margin: 12px 0 16px; }
+.pcard { background: var(--panel); border-radius: 12px; padding: 16px; min-width: 0; position: relative; }
+.card-title { font-weight: 800; font-size: 1.05rem; margin-bottom: 8px; justify-content: space-between; }
+.periods { display: flex; gap: 4px; }
+.periods a { padding: 3px 9px; border-radius: 6px; font-size: 12.5px; font-weight: 700; color: var(--muted); background: #1f1e1b; }
+.periods a.on { background: var(--card2); color: #fff; }
+.elo-stats { display: flex; gap: 8px 18px; flex-wrap: wrap; margin-bottom: 6px; }
+.elo-stat { display: flex; align-items: baseline; gap: 6px; }
+.elo-stat b { font-size: 1.5rem; font-weight: 900; }
+.elo-stat .up { color: var(--accent); font-weight: 800; font-size: 13px; }
+.elo-stat .down { color: var(--bad); font-weight: 800; font-size: 13px; }
+.elo-stat .small, .muted.small { font-size: 12px; }
+.tc-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+.elo-box { position: relative; min-height: 230px; }
+.elo-svg { display: block; touch-action: pan-y; }
+.elo-svg .eg { stroke: #3b3936; stroke-width: 1; }
+.elo-svg .el { fill: var(--muted); font-size: 11px; font-weight: 600; }
+.elo-svg .ecur { stroke: #8b8987; stroke-width: 1; stroke-dasharray: 3 3; }
+.elo-tip { position: absolute; background: #1b1a18; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; pointer-events: none; min-width: 150px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+.empty-chart { padding: 80px 0; text-align: center; }
+.wr-big { display: flex; align-items: baseline; gap: 10px; }
+.wr-big b { font-size: 2.6rem; font-weight: 900; color: var(--accent); line-height: 1.1; }
+.wr-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #1f1e1b; margin: 10px 0; }
+.wr-bar.small { height: 8px; margin: 0; flex: 1; }
+.wr-bar i, .wr-legend i { display: block; height: 100%; }
+.wr-bar i.w, .wr-legend i.w { background: var(--accent); }
+.wr-bar i.d, .wr-legend i.d { background: #8b8987; }
+.wr-bar i.l, .wr-legend i.l { background: var(--bad); }
+.wr-legend { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--soft); margin-bottom: 12px; }
+.wr-legend span { display: flex; align-items: center; gap: 8px; }
+.wr-legend i { width: 12px; height: 12px; border-radius: 3px; }
+.wr-color { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; }
+.wr-color b { width: 60px; }
+.filters { margin-bottom: 10px; }
+.filters input { flex: 1; min-width: 180px; }
+.glist { display: flex; flex-direction: column; background: var(--panel); border-radius: 12px; overflow: hidden; }
+.grow { display: grid; grid-template-columns: 34px 62px minmax(0, 2fr) minmax(0, 1.1fr) 110px 150px; align-items: center; gap: 12px; padding: 10px 14px; color: var(--text); border-top: 1px solid #343230; }
+.grow:first-child { border-top: none; }
+.grow:hover { background: #2e2c29; color: var(--text); }
+.gres { width: 30px; height: 30px; border-radius: 6px; display: grid; place-items: center; font-weight: 900; font-size: 1.2rem; color: #fff; }
+.gres.win { background: var(--accent); } .gres.loss { background: var(--bad); } .gres.draw { background: #8b8987; }
+.gtc { display: flex; flex-direction: column; align-items: center; font-size: 1.15rem; line-height: 1.1; }
+.gtc small { color: var(--muted); font-size: 11px; font-weight: 700; }
+.gplayers { display: flex; flex-direction: column; gap: 2px; font-weight: 700; min-width: 0; }
+.gplayers > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gplayers .dot { margin-right: 6px; }
+.ghow { display: flex; flex-direction: column; line-height: 1.25; }
+.ghow b.win { color: var(--accent); } .ghow b.loss { color: var(--bad); } .ghow b.draw { color: var(--soft); }
+.ghow small { font-size: 12px; }
+.gdate { font-size: 13px; font-weight: 600; }
+.gact { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.acc-pill { background: #fff; color: #302e2b; font-weight: 900; border-radius: 6px; padding: 2px 7px; font-size: 13px; }
+.more { margin: 10px; }
+.needs-coach { display: flex; gap: 14px; align-items: center; text-align: left; margin: 18px 0; }
+@media (max-width: 860px) {
+  .prof-grid { grid-template-columns: minmax(0, 1fr); }
+  .grow { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 8px; padding: 10px; }
+  .grow .gtc, .grow .gdate { display: none; }
+  .grow .ghow { grid-column: 2; grid-row: 2; flex-direction: row; gap: 8px; align-items: baseline; }
+  .grow .gact { grid-column: 3; grid-row: 1 / span 2; flex-direction: column; align-items: flex-end; }
+  .grow .gres { grid-row: 1 / span 2; }
+}

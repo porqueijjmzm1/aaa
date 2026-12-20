@@ -45,7 +45,7 @@ async function getJson<T>(url: string): Promise<T> {
 
 const DRAW_RESULTS = new Set(["agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"]);
 
-function toRecord(g: ApiGame, user: string): GameRecord | null {
+function toRecord(g: ApiGame, user: string, archive: string): GameRecord | null {
   if (g.rules !== "chess" || !g.pgn) return null;
   const isWhite = g.white.username.toLowerCase() === user.toLowerCase();
   const me = isWhite ? g.white : g.black;
@@ -54,7 +54,9 @@ function toRecord(g: ApiGame, user: string): GameRecord | null {
   return {
     id: g.url,
     url: g.url,
-    pgn: g.pgn,
+    pgn: "", // os lances são baixados só quando a partida for analisada
+    archive,
+    how: result === "win" ? opp.result : me.result,
     endTime: g.end_time * 1000,
     timeClass: (["bullet", "blitz", "rapid", "daily"].includes(g.time_class) ? g.time_class : "rapid") as TimeClass,
     timeControl: g.time_control,
@@ -68,43 +70,64 @@ function toRecord(g: ApiGame, user: string): GameRecord | null {
   };
 }
 
-export interface FetchProgress {
-  (msg: { kind: "archives" } | { kind: "month"; month: string }): void;
+const monthCache = new Map<string, ApiGame[]>();
+async function getMonth(url: string): Promise<ApiGame[]> {
+  const hit = monthCache.get(url);
+  if (hit) return hit;
+  const { games } = await getJson<{ games: ApiGame[] }>(url);
+  monthCache.set(url, games);
+  return games;
 }
 
 /**
- * Busca as partidas mais recentes do usuário (do mês mais novo para o mais antigo)
- * até juntar `limit` partidas novas (ignorando `knownIds`).
+ * Busca TODAS as partidas do usuário, do mês mais recente para o mais antigo.
+ * Em sincronizações seguintes, para assim que encontra meses já conhecidos.
+ * `onMonth` recebe as partidas novas de cada mês (para a lista aparecer aos poucos).
  */
-export async function fetchRecentGames(
+export async function fetchAllGames(
   user: string,
-  limit: number,
   knownIds: Set<string>,
-  timeClasses: TimeClass[],
-  onProgress?: FetchProgress,
-): Promise<GameRecord[]> {
-  onProgress?.({ kind: "archives" });
+  onMonth: (games: GameRecord[], label: string, index: number, total: number) => void,
+): Promise<number> {
   const { archives } = await getJson<{ archives: string[] }>(`${API}/player/${encodeURIComponent(user.toLowerCase())}/games/archives`);
-  const out: GameRecord[] = [];
-  let consecutiveKnownMonths = 0;
-  for (const monthUrl of [...archives].reverse()) {
-    const [y, m] = monthUrl.split("/").slice(-2);
-    onProgress?.({ kind: "month", month: `${m}/${y}` });
-    const { games } = await getJson<{ games: ApiGame[] }>(monthUrl);
-    let newInMonth = 0;
-    for (const g of [...games].sort((a, b) => b.end_time - a.end_time)) {
-      if (knownIds.has(g.url)) continue;
-      const rec = toRecord(g, user);
-      if (!rec || !timeClasses.includes(rec.timeClass)) continue;
-      out.push(rec);
-      newInMonth++;
-      if (out.length >= limit) return out;
+  const months = [...archives].reverse();
+  let added = 0;
+  let knownStreak = 0;
+  for (let i = 0; i < months.length; i++) {
+    const url = months[i];
+    const [y, m] = url.split("/").slice(-2);
+    // sem cache aqui: no primeiro sync são todos os meses (só guardamos os dados leves)
+    const { games } = await getJson<{ games: ApiGame[] }>(url);
+    const fresh: GameRecord[] = [];
+    let knownHere = 0;
+    for (const g of games) {
+      if (knownIds.has(g.url)) {
+        knownHere++;
+        continue;
+      }
+      const rec = toRecord(g, user, url);
+      if (rec) fresh.push(rec);
     }
-    // Se meses inteiros já estão sincronizados, não precisa voltar mais no tempo.
-    consecutiveKnownMonths = newInMonth === 0 && games.length > 0 ? consecutiveKnownMonths + 1 : 0;
-    if (knownIds.size > 0 && consecutiveKnownMonths >= 2) break;
+    added += fresh.length;
+    onMonth(fresh, `${m}/${y}`, i + 1, months.length);
+    // depois do primeiro sync, meses inteiros já conhecidos significam que o resto também é
+    knownStreak = fresh.length === 0 && knownHere > 0 ? knownStreak + 1 : 0;
+    if (knownIds.size > 0 && knownStreak >= 2) break;
   }
-  return out;
+  return added;
+}
+
+/** Baixa o PGN de uma partida (pelo arquivo mensal do Chess.com). */
+export async function fetchGamePgn(game: GameRecord, user: string): Promise<string> {
+  let archive = game.archive;
+  if (!archive) {
+    const d = new Date(game.endTime);
+    archive = `${API}/player/${encodeURIComponent(user.toLowerCase())}/games/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  }
+  const games = await getMonth(archive);
+  const found = games.find((g) => g.url === game.url);
+  if (!found?.pgn) throw new Error("game not found");
+  return found.pgn;
 }
 
 export async function checkUser(user: string): Promise<string> {

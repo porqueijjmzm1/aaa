@@ -1,5 +1,5 @@
 // Analisa uma partida com o Stockfish e transforma os erros do usuário em puzzles.
-import { Chess, type Move, type Square } from "chess.js";
+import { Chess, type Move } from "chess.js";
 import { Engine, winPct, negate, type AnalysisResult } from "./engine";
 import type { GameRecord, GameReview, MoveClass, Puzzle, ReviewMove, Score, Severity } from "./storage";
 import { newSRS } from "./srs";
@@ -78,19 +78,38 @@ function moveAccuracy(loss: number) {
   return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, loss)) - 3.1669));
 }
 
-/** Detecta sacrifício: a peça que se moveu (cavalo ou maior) fica onde pode ser capturada com lucro. */
-function sacrificedPiece(fenAfter: string, mv: Move): string | undefined {
-  if (mv.piece === "p" || mv.piece === "k" || mv.promotion) return undefined;
-  const v = VALUES[mv.piece];
-  const gained = mv.captured ? VALUES[mv.captured] : 0;
-  if (v - gained < 2) return undefined;
-  const c = new Chess(fenAfter);
-  const opp = mv.color === "w" ? "b" : "w";
-  const attackers = c.attackers(mv.to as Square, opp);
-  if (!attackers.length) return undefined;
-  const cheapest = Math.min(...attackers.map((sq) => VALUES[c.get(sq)!.type] || 100));
-  const defended = c.isAttacked(mv.to as Square, mv.color);
-  return !defended || cheapest < v ? mv.piece : undefined;
+/** Peças (cavalo ou maior) do lado `color` que podem ser capturadas com lucro. */
+function hanging(fen: string, color: "w" | "b"): Map<string, string> {
+  const c = new Chess(fen);
+  const opp = color === "w" ? "b" : "w";
+  const out = new Map<string, string>();
+  for (const row of c.board())
+    for (const sq of row) {
+      if (!sq || sq.color !== color || sq.type === "p" || sq.type === "k") continue;
+      const attackers = c.attackers(sq.square, opp);
+      if (!attackers.length) continue;
+      const cheapest = Math.min(...attackers.map((a) => VALUES[c.get(a)!.type] || 100));
+      if (!c.isAttacked(sq.square, color) || cheapest < VALUES[sq.type]) out.set(sq.square, sq.type);
+    }
+  return out;
+}
+
+/**
+ * Detecta sacrifício: depois do lance, alguma peça (cavalo ou maior) fica "pendurada"
+ * e não estava antes (ou é a própria peça que se moveu). Retorna a maior peça sacrificada.
+ */
+function sacrificedPiece(fenBefore: string, fenAfter: string, mv: Move): string | undefined {
+  if (mv.promotion) return undefined;
+  const before = hanging(fenBefore, mv.color);
+  const after = hanging(fenAfter, mv.color);
+  let best: string | undefined;
+  for (const [sq, type] of after) {
+    const isMoved = sq === mv.to;
+    if (!isMoved && before.has(sq)) continue;
+    if (isMoved && mv.captured && VALUES[mv.captured] >= VALUES[type] - 1) continue; // troca, não sacrifício
+    if (!best || VALUES[type] > VALUES[best]) best = type;
+  }
+  return best;
 }
 
 function classify(o: {
@@ -155,7 +174,7 @@ export async function analyzeGame(game: GameRecord, engine: Engine, opt: Analyze
     const second = evBefore.lines[1];
     const secondGap = second ? bestWin - winPct(second.score) : 0;
     const legalCount = new Chess(fens[i]).moves().length;
-    const sac = sacrificedPiece(fens[i + 1], move);
+    const sac = sacrificedPiece(fens[i], fens[i + 1], move);
     const c = classify({
       ply: i, legalCount, isBest, loss, winBefore: bestWin, winAfter: afterWin, secondGap, sac,
       standardStart: fens[0].startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w"),

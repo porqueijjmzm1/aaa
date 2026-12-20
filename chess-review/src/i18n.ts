@@ -130,6 +130,11 @@ const pt = {
   voiceError: "Não foi possível carregar a voz natural; usando a do sistema.",
   coachName: "Treinador Léo",
   heroCta: "Analisar minhas partidas",
+  gamesFound: "{n} partidas",
+  gamesSynced: "{n} partidas sincronizadas! Clique numa partida para analisá-la.",
+  loadingGame: "Carregando a partida…",
+  analyzingGame: "Deixa comigo! Tô analisando essa partida lance a lance com o Stockfish…",
+  allGames: "Minhas partidas",
   footer: "Projeto independente, sem vínculo com o Chess.com. Dados via API pública do Chess.com. Análise: Stockfish (GPLv3).",
 };
 
@@ -258,6 +263,11 @@ const en: typeof pt = {
   voiceError: "Couldn't load the natural voice; using the system one.",
   coachName: "Coach Leo",
   heroCta: "Analyze my games",
+  gamesFound: "{n} games",
+  gamesSynced: "{n} games synced! Click a game to analyze it.",
+  loadingGame: "Loading the game…",
+  analyzingGame: "Leave it to me! Analyzing this game move by move with Stockfish…",
+  allGames: "My games",
   footer: "Independent project, not affiliated with Chess.com. Data from the Chess.com public API. Analysis: Stockfish (GPLv3).",
 };
 

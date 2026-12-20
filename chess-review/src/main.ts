@@ -1,17 +1,19 @@
 import "./style.css";
-import { t, locale, type Key } from "./i18n";
+import { t, locale } from "./i18n";
 import {
-  getUser, setUser, getGames, getPuzzles, getStats, settings, saveSettings, resetAll, getLastSync, type TimeClass, type Puzzle,
+  getUser, setUser, getGames, getPuzzles, getStats, settings, saveSettings, resetAll, getLastSync, type Puzzle,
 } from "./storage";
-import { syncGames, onSync, syncState, analyzePending, stopAnalysis, isSyncing, pendingCount, type SyncState } from "./sync";
+import { syncGames, onSync, syncState, stopAnalysis, type SyncState } from "./sync";
 import { checkUser, UserNotFoundError } from "./chesscom";
 import { Trainer } from "./trainer";
+import { gamesView } from "./games";
 import { ReviewView } from "./review";
 import { isDue, isNew, isMastered } from "./srs";
 import { unlockAudio, play } from "./sound";
 import { speak, voices, figurine } from "./coach";
 import { onVoiceStatus, prepareNeural } from "./voice";
 import { coachAvatar } from "./avatar";
+import { installIconSprite, clsIcon } from "./icons";
 
 const app = document.getElementById("app")!;
 let trainer: Trainer | ReviewView | null = null;
@@ -102,9 +104,6 @@ function homeView(v: HTMLElement) {
             <label for="u">${t("usernameLabel")}</label>
             <div class="row">
               <input id="u" autocomplete="off" spellcheck="false" placeholder="${t("usernamePlaceholder")}" required />
-              <select id="n" title="${t("gamesToSync")}">
-                ${[10, 25, 50, 100].map((n) => `<option value="${n}" ${n === settings().gamesToSync ? "selected" : ""}>${n} ${t("navGames").toLowerCase()}</option>`).join("")}
-              </select>
               <button class="btn primary" type="submit">${t("syncBtn")}</button>
             </div>
             <p class="error" id="err"></p>
@@ -126,7 +125,6 @@ function homeView(v: HTMLElement) {
     form.onsubmit = async (e) => {
       e.preventDefault();
       const input = (v.querySelector("#u") as HTMLInputElement).value.trim();
-      const n = Number((v.querySelector("#n") as HTMLSelectElement).value);
       const err = v.querySelector("#err")!;
       const btn = form.querySelector("button")!;
       if (!input) return;
@@ -135,11 +133,9 @@ function homeView(v: HTMLElement) {
       try {
         const name = await checkUser(input);
         setUser(name || input);
-        saveSettings({ gamesToSync: n });
         speak(t("fetchingArchives", { user: name || input }));
-        location.hash = "#/";
-        route();
-        void syncGames(getUser(), n).catch(() => undefined);
+        void syncGames(getUser()).catch(() => undefined);
+        location.hash = "#/games";
       } catch (e2) {
         err.textContent = e2 instanceof UserNotFoundError ? t("userNotFound") : t("networkError");
         btn.disabled = false;
@@ -154,7 +150,7 @@ function homeView(v: HTMLElement) {
   const due = puzzles.filter((p) => isDue(p)).length;
   const fresh = puzzles.filter(isNew).length;
   const mastered = puzzles.filter(isMastered).length;
-  const lastGame = [...games].filter((g) => g.status === "analyzed").sort((a, b) => b.endTime - a.endTime)[0];
+  const lastGame = [...games].sort((a, b) => b.endTime - a.endTime)[0];
   v.innerHTML = `
     <section class="dash">
       <div class="dash-head">
@@ -166,6 +162,7 @@ function homeView(v: HTMLElement) {
           </div>
         </div>
         <div class="row">
+          <a class="btn big" href="#/games">♟ ${t("allGames")}</a>
           ${lastGame ? `<a class="btn big" href="#/review/${encodeURIComponent(lastGame.id)}">📋 ${t("reviewLast")}</a>` : ""}
           <a class="btn primary big" href="#/train">${puzzles.length ? t("continueTraining") : t("startTraining")} →</a>
         </div>
@@ -256,7 +253,7 @@ function puzzlesView(v: HTMLElement) {
             <td>${new Date(p.date).toLocaleDateString(locale())}</td>
             <td>${esc(p.opponent)} <span class="muted">(${p.opponentRating})</span></td>
             <td>${p.moveNumber}${p.color === "w" ? "." : "…"} <b class="san">${figurine(p.playedSan)}</b></td>
-            <td><span class="badge ${p.severity}">${p.missedWin ? t("missedWin") : t(p.severity)}</span></td>
+            <td><span class="sev-ico">${clsIcon(p.missedWin ? "miss" : p.severity)}${p.missedWin ? t("missedWin") : t(p.severity)}</span></td>
             <td>${isNew(p) ? `<span class="badge new">${t("newBadge")}</span>` : isMastered(p) ? `✓ ${relTime(p.srs.due)}` : relTime(p.srs.due)}</td>
             <td><a class="btn small" href="#/train/${encodeURIComponent(p.id)}">${t("train")}</a></td>
           </tr>`).join("")}
@@ -265,38 +262,9 @@ function puzzlesView(v: HTMLElement) {
     </section>`;
 }
 
-// ---------- partidas ----------
-function gamesView(v: HTMLElement) {
-  const games = [...getGames()].sort((a, b) => b.endTime - a.endTime);
-  const pending = pendingCount();
-  v.innerHTML = `
-    <section class="list">
-      <h1>${t("navGames")} <small>${games.length}</small></h1>
-      ${pending && !isSyncing() ? `<button class="btn primary" id="resume">▶ ${t("analyzing", { i: 1, n: pending, m: 1 }).split("—")[0]}</button>` : ""}
-      <table>
-        <thead><tr><th>${t("colDate")}</th><th>${t("colOpponent")}</th><th>${t("colTime")}</th><th>${t("colResult")}</th><th>${t("colErrors")}</th><th>${t("accuracy")}</th><th>${t("colStatus")}</th><th></th></tr></thead>
-        <tbody>${games.map((g) => `
-          <tr>
-            <td><a href="${g.url}" target="_blank" rel="noopener">${new Date(g.endTime).toLocaleDateString(locale())}</a></td>
-            <td><span class="dot ${g.userColor === "w" ? "b" : "w"}"></span> ${esc(g.opponent)} <span class="muted">(${g.opponentRating})</span></td>
-            <td>${t(g.timeClass)}</td>
-            <td><span class="res ${g.result}">${t(g.result)}</span></td>
-            <td>${g.status === "analyzed" ? g.puzzleCount : "–"}</td>
-            <td>${g.accuracy ? `<b>${g.accuracy[g.userColor].toFixed(1)}%</b>` : "–"}</td>
-            <td>${g.status === "analyzed" ? `✓ ${t("analyzed")}` : g.status === "pending" ? `⏳ ${t("pending")}` : "⚠"}</td>
-            <td><a class="btn small" href="#/review/${encodeURIComponent(g.id)}">📋 ${t("review")}</a></td>
-          </tr>`).join("")}
-        </tbody>
-      </table>
-    </section>`;
-  const r = v.querySelector<HTMLButtonElement>("#resume");
-  if (r) r.onclick = () => { void analyzePending(); r.remove(); };
-}
-
 // ---------- ajustes ----------
 function settingsView(v: HTMLElement) {
   const s = settings();
-  const tc: TimeClass[] = ["bullet", "blitz", "rapid", "daily"];
   const vs = voices().filter((x) => x.lang.toLowerCase().startsWith(s.lang));
   v.innerHTML = `
     <section class="settings">
@@ -321,10 +289,6 @@ function settingsView(v: HTMLElement) {
       <div class="field"><label>${t("depth")} <b id="depthV">${s.depth}</b></label>
         <input type="range" min="8" max="20" step="1" data-k="depth" value="${s.depth}"/><small class="muted">${t("depthHelp")}</small></div>
       <div class="field"><label><input type="checkbox" data-k="includeInaccuracies" ${s.includeInaccuracies ? "checked" : ""}/> ${t("includeInaccuracies")}</label></div>
-      <div class="field"><label>${t("timeClasses")}</label>
-        <div class="chips">${tc.map((x) => `<label class="chip"><input type="checkbox" data-tc="${x}" ${s.timeClasses.includes(x) ? "checked" : ""}/> ${t(x as Key)}</label>`).join("")}</div></div>
-      <div class="field"><label>${t("gamesToSync")}</label>
-        <select data-k="gamesToSync">${[10, 25, 50, 100, 200].map((n) => `<option ${n === s.gamesToSync ? "selected" : ""}>${n}</option>`).join("")}</select></div>
       <div class="field"><label><input type="checkbox" data-k="autoSync" ${s.autoSync ? "checked" : ""}/> ${t("autoSync")}</label></div>
       <hr/>
       <button class="btn danger" id="reset">${t("resetData")}</button>
@@ -351,13 +315,6 @@ function settingsView(v: HTMLElement) {
       flash();
     });
   });
-  v.querySelectorAll<HTMLInputElement>("[data-tc]").forEach((el) =>
-    el.addEventListener("change", () => {
-      const list = [...v.querySelectorAll<HTMLInputElement>("[data-tc]")].filter((x) => x.checked).map((x) => x.dataset.tc as TimeClass);
-      saveSettings({ timeClasses: list.length ? list : ["blitz"] });
-      flash();
-    }),
-  );
   const unsubV = onVoiceStatus(({ status, progress }) => {
     const el = v.querySelector("#vstat");
     if (!el) return unsubV();
@@ -414,6 +371,7 @@ window.addEventListener("hashchange", route);
 if ("speechSynthesis" in window) speechSynthesis.addEventListener?.("voiceschanged", () => {
   if (location.hash.startsWith("#/settings")) route();
 });
+installIconSprite();
 unlockAudio();
 // começa a baixar a voz neural do treinador no primeiro clique (fica em cache depois)
 const warmVoice = () => {
@@ -427,5 +385,4 @@ route();
 const u = getUser();
 if (u) {
   if (settings().autoSync && Date.now() - getLastSync() > 10 * 60_000) void syncGames(u).catch(() => undefined);
-  else if (pendingCount() > 0) void analyzePending();
 }

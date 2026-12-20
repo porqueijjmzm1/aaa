@@ -23,7 +23,9 @@ export interface Settings {
 export interface GameRecord {
   id: string; // url da partida
   url: string;
-  pgn: string;
+  pgn: string; // vazio até a partida ser analisada
+  archive?: string; // URL do arquivo mensal no Chess.com
+  how?: string; // como terminou (checkmated, resigned, timeout, agreed…)
   endTime: number; // ms
   timeClass: TimeClass;
   timeControl: string;

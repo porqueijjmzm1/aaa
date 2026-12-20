@@ -1,8 +1,8 @@
 // Sincronização: baixa partidas do Chess.com e analisa em segundo plano.
-import { fetchRecentGames, UserNotFoundError } from "./chesscom";
+import { fetchAllGames, fetchGamePgn, UserNotFoundError } from "./chesscom";
 import { analyzeGame, StoppedError } from "./analyzer";
 import { backgroundEngine, interactiveEngine } from "./engine";
-import { addPuzzles, saveReview, getGames, saveGames, settings, setLastSync, upsertGame, getPuzzles } from "./storage";
+import { addPuzzles, saveReview, getGames, saveGames, settings, setLastSync, upsertGame, getPuzzles, getUser, type GameRecord, type GameReview } from "./storage";
 import { t } from "./i18n";
 
 export interface SyncState {
@@ -13,6 +13,7 @@ export interface SyncState {
   ply: number;
   plies: number;
   newPuzzles: number;
+  newGames?: number;
 }
 
 type Listener = (s: SyncState) => void;
@@ -40,29 +41,36 @@ export function pendingCount() {
   return getGames().filter((g) => g.status === "pending").length;
 }
 
-export async function syncGames(user: string, limit = settings().gamesToSync) {
+/** Busca todas as partidas do usuário (sem analisar: a análise é feita ao abrir cada partida). */
+export async function syncGames(user: string) {
   if (running) return;
   running = true;
-  stopFlag = false;
-  set({ phase: "fetching", message: t("fetchingArchives", { user }), newPuzzles: 0 });
+  set({ phase: "fetching", message: t("fetchingArchives", { user }), newPuzzles: 0, gameIndex: 0, gameTotal: 0, ply: 0, plies: 0 });
   try {
     const known = new Set(getGames().map((g) => g.id));
-    const fresh = await fetchRecentGames(user, limit, known, settings().timeClasses, (p) =>
-      set({ message: p.kind === "archives" ? t("fetchingArchives", { user }) : t("fetchingMonth", { month: p.month }) }),
-    );
-    if (fresh.length) saveGames([...getGames(), ...fresh]);
+    let total = 0;
+    const added = await fetchAllGames(user, known, (fresh, label, idx, months) => {
+      if (fresh.length) saveGames([...getGames(), ...fresh]);
+      total += fresh.length;
+      set({ message: t("fetchingMonth", { month: label }) + ` · ${t("gamesFound", { n: total })}`, gameIndex: idx, gameTotal: months, newGames: total });
+    });
     setLastSync(Date.now());
-    running = false;
-    if (pendingCount() === 0) {
-      set({ phase: "done", message: fresh.length ? "" : t("noNewGames") });
-      return;
-    }
-    await analyzePending();
+    set({ phase: "done", message: added ? t("gamesSynced", { n: added }) : t("noNewGames") });
   } catch (e) {
-    running = false;
     set({ phase: "error", message: e instanceof UserNotFoundError ? t("userNotFound") : t("networkError") });
     throw e;
+  } finally {
+    running = false;
   }
+}
+
+/** Garante que temos os lances (PGN) da partida, baixando do Chess.com se preciso. */
+export async function ensurePgn(game: GameRecord): Promise<GameRecord> {
+  if (game.pgn) return game;
+  const pgn = await fetchGamePgn(game, getUser());
+  const updated = { ...(getGames().find((g) => g.id === game.id) ?? game), pgn };
+  upsertGame(updated);
+  return updated;
 }
 
 export async function analyzePending() {
@@ -116,19 +124,37 @@ export function totalPuzzles() {
   return getPuzzles().length;
 }
 
-/** Analisa uma partida agora (para a revisão de uma partida antiga, sem dados lance a lance). */
-export async function analyzeNow(gameId: string, onMove?: (ply: number, total: number) => void) {
-  const game = getGames().find((g) => g.id === gameId);
-  if (!game || !game.pgn) throw new Error("no pgn");
-  const engine = interactiveEngine();
-  await engine.whenReady();
-  const { puzzles, review } = await analyzeGame(game, engine, {
-    depth: settings().depth,
-    includeInaccuracies: settings().includeInaccuracies,
-    onMove,
-  });
-  addPuzzles(puzzles);
-  saveReview(game.id, review);
-  upsertGame({ ...getGames().find((g) => g.id === gameId)!, status: "analyzed", puzzleCount: Math.max(game.puzzleCount, puzzles.length), accuracy: review.acc });
-  return review;
+const inflight = new Map<string, { promise: Promise<GameReview>; listeners: Set<(ply: number, total: number) => void> }>();
+
+export function isAnalyzing(gameId: string) {
+  return inflight.has(gameId);
+}
+
+/** Analisa uma partida agora (ao abrir a revisão). Reaproveita uma análise já em andamento. */
+export function analyzeNow(gameId: string, onMove?: (ply: number, total: number) => void): Promise<GameReview> {
+  const running = inflight.get(gameId);
+  if (running) {
+    if (onMove) running.listeners.add(onMove);
+    return running.promise;
+  }
+  const listeners = new Set<(ply: number, total: number) => void>();
+  if (onMove) listeners.add(onMove);
+  const promise = (async () => {
+    const found = getGames().find((g) => g.id === gameId);
+    if (!found) throw new Error("no game");
+    const game = await ensurePgn(found);
+    const engine = interactiveEngine();
+    await engine.whenReady();
+    const { puzzles, review } = await analyzeGame(game, engine, {
+      depth: settings().depth,
+      includeInaccuracies: settings().includeInaccuracies,
+      onMove: (ply, total) => listeners.forEach((l) => l(ply, total)),
+    });
+    addPuzzles(puzzles);
+    saveReview(game.id, review);
+    upsertGame({ ...getGames().find((g) => g.id === gameId)!, status: "analyzed", puzzleCount: puzzles.length, accuracy: review.acc });
+    return review;
+  })().finally(() => inflight.delete(gameId));
+  inflight.set(gameId, { promise, listeners });
+  return promise;
 }
