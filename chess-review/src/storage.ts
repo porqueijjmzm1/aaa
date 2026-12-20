@@ -48,6 +48,7 @@ export interface SRS {
   seen: number;
   lastSeen: number;
   lastResult: "" | "correct" | "hint" | "wrong";
+  solved?: number; // resolvido sem ajuda: não volta mais na fila
 }
 
 /** Score do ponto de vista das brancas. */
@@ -150,6 +151,33 @@ const defaultSettings: Settings = {
   voiceEngine: "neural",
 };
 
+// ---------- avisos de mudança (para a sincronização da conta) ----------
+export type ChangeKind = "main" | "puzzles" | "review";
+type ChangeFn = (kind: ChangeKind, ids?: string[]) => void;
+const changeFns = new Set<ChangeFn>();
+let muted = 0;
+export function onLocalChange(fn: ChangeFn) {
+  changeFns.add(fn);
+  return () => changeFns.delete(fn);
+}
+/** Executa `fn` sem avisar a sincronização (usado ao aplicar dados vindos da nuvem). */
+export function quietly<T>(fn: () => T): T {
+  muted++;
+  try {
+    return fn();
+  } finally {
+    muted--;
+  }
+}
+function changed(kind: ChangeKind, ids?: string[]) {
+  if (muted) return;
+  if (kind === "main") localStorage.setItem("ri.localAt", String(Date.now()));
+  changeFns.forEach((f) => f(kind, ids));
+}
+export function localMainAt(): number {
+  return Number(localStorage.getItem("ri.localAt") || 0);
+}
+
 function read<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -183,6 +211,7 @@ export function settings(): Settings {
 export function saveSettings(patch: Partial<Settings>) {
   settingsCache = { ...settings(), ...patch };
   write(K.settings, settingsCache);
+  changed("main");
 }
 
 export function getUser(): string {
@@ -190,6 +219,7 @@ export function getUser(): string {
 }
 export function setUser(u: string) {
   write(K.user, u);
+  changed("main");
 }
 
 export function getGames(): GameRecord[] {
@@ -211,16 +241,18 @@ export function getPuzzles(): Puzzle[] {
   if (!puzzleCache) puzzleCache = read<Puzzle[]>(K.puzzles, []);
   return puzzleCache;
 }
-export function savePuzzles(p: Puzzle[]) {
+export function savePuzzles(p: Puzzle[], ids?: string[]) {
   puzzleCache = p;
   write(K.puzzles, p);
+  changed("puzzles", ids ?? p.map((x) => x.id));
 }
 export function addPuzzles(list: Puzzle[]) {
   const existing = new Set(getPuzzles().map((p) => p.id));
-  savePuzzles([...getPuzzles(), ...list.filter((p) => !existing.has(p.id))]);
+  const add = list.filter((p) => !existing.has(p.id));
+  savePuzzles([...getPuzzles(), ...add], add.map((p) => p.id));
 }
 export function updatePuzzle(p: Puzzle) {
-  savePuzzles(getPuzzles().map((x) => (x.id === p.id ? p : x)));
+  savePuzzles(getPuzzles().map((x) => (x.id === p.id ? p : x)), [p.id]);
 }
 
 function today() {
@@ -234,6 +266,7 @@ export function getStats(): Stats {
 }
 export function saveStats(s: Stats) {
   write(K.stats, s);
+  changed("main");
 }
 
 export function getLastSync(): number {
@@ -244,6 +277,9 @@ export function setLastSync(ts: number) {
 }
 
 const RV = "ri.rv.";
+export function reviewIds(): string[] {
+  return Object.keys(localStorage).filter((k) => k.startsWith(RV)).map((k) => k.slice(RV.length));
+}
 export function getReview(gameId: string): GameReview | null {
   const r = read<GameReview | null>(RV + gameId, null);
   return r && r.v === REVIEW_VERSION ? r : null;
@@ -254,6 +290,7 @@ export function saveReview(gameId: string, r: GameReview) {
   } catch {
     /* sem espaço: a revisão pode ser refeita depois */
   }
+  changed("review", [gameId]);
 }
 
 export function resetAll() {

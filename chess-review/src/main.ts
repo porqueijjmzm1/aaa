@@ -8,12 +8,14 @@ import { checkUser, UserNotFoundError } from "./chesscom";
 import { Trainer } from "./trainer";
 import { gamesView } from "./games";
 import { ReviewView } from "./review";
-import { isDue, isNew, isMastered } from "./srs";
+import { isDone, isNew } from "./srs";
 import { unlockAudio, play } from "./sound";
 import { speak, voices, figurine } from "./coach";
 import { onVoiceStatus, prepareNeural } from "./voice";
 import { coachAvatar } from "./avatar";
 import { installIconSprite, clsIcon } from "./icons";
+import { accountView, accountChipHtml } from "./account";
+import { cloudAvailable, initCloud } from "./cloud";
 
 const app = document.getElementById("app")!;
 let trainer: Trainer | ReviewView | null = null;
@@ -26,6 +28,7 @@ const ICON = {
   train: `<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 4a6 6 0 1 1-6 6 6 6 0 0 1 6-6zm0 3a3 3 0 1 0 3 3 3 3 0 0 0-3-3z"/></svg>`,
   puzzles: `<svg viewBox="0 0 24 24"><path d="M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3z"/></svg>`,
   games: `<svg viewBox="0 0 24 24"><path d="M9 2h6v3h-2v2.1a5 5 0 0 1 3.6 7.4L18 19H6l1.4-4.5A5 5 0 0 1 11 7.1V5H9zM5 20h14v2H5z"/></svg>`,
+  account: `<svg viewBox="0 0 24 24"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5z"/></svg>`,
   settings: `<svg viewBox="0 0 24 24"><path d="M19.4 13a7.8 7.8 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.8 7.8 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.7 7.7 0 0 0 1.7 1L11 21h4l.4-2.9a7.7 7.7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 16.5 12 3.5 3.5 0 0 1 13 15.5z"/></svg>`,
 };
 
@@ -42,10 +45,12 @@ function shell() {
         ${item("train", "#/train", ICON.train, t("navTrain"))}
         ${item("puzzles", "#/puzzles", ICON.puzzles, t("navPuzzles"))}
         ${item("games", "#/games", ICON.games, t("navGames"))}
+        ${cloudAvailable() ? item("account", "#/account", ICON.account, settings().lang === "pt" ? "Conta" : "Account") : ""}
         ${item("settings", "#/settings", ICON.settings, t("navSettings"))}
       </nav>
       <div class="side-foot">
         <div class="voice-chip hidden" id="voiceChip"></div>
+        ${accountChipHtml()}
         ${user ? `<span class="user-chip"><span class="ua">${esc(user[0]?.toUpperCase() ?? "?")}</span>${esc(user)}</span>` : ""}
         <button class="lang" id="langBtn" title="${t("language")}">${settings().lang === "pt" ? "🇧🇷 Português" : "🇺🇸 English"}</button>
       </div>
@@ -108,6 +113,7 @@ function homeView(v: HTMLElement) {
             </div>
             <p class="error" id="err"></p>
           </form>
+          ${cloudAvailable() ? `<p class="muted have-acc">${settings().lang === "pt" ? "Já tem conta?" : "Have an account?"} <a href="#/account">${settings().lang === "pt" ? "Entre para recuperar seu progresso" : "Sign in to restore your progress"}</a></p>` : ""}
         </div>
         <div class="hero-coach">
           <div class="hero-avatar">${coachAvatar("big")}</div>
@@ -147,9 +153,9 @@ function homeView(v: HTMLElement) {
   const puzzles = getPuzzles();
   const games = getGames();
   const st = getStats();
-  const due = puzzles.filter((p) => isDue(p)).length;
+  const done = puzzles.filter(isDone).length;
   const fresh = puzzles.filter(isNew).length;
-  const mastered = puzzles.filter(isMastered).length;
+  const pending = puzzles.length - done;
   const lastGame = [...games].sort((a, b) => b.endTime - a.endTime)[0];
   v.innerHTML = `
     <section class="dash">
@@ -168,9 +174,9 @@ function homeView(v: HTMLElement) {
         </div>
       </div>
       <div class="cards">
-        <div class="card"><b>${due}</b><span>${t("dueNow")}</span></div>
+        <div class="card"><b>${pending}</b><span>${t("pendingCount")}</span></div>
         <div class="card"><b>${fresh}</b><span>${t("newCount")}</span></div>
-        <div class="card"><b>${mastered}</b><span>${t("mastered")}</span></div>
+        <div class="card"><b>${done}</b><span>${t("doneCount")}</span></div>
         <div class="card"><b>${st.bestStreak}🔥</b><span>${t("streak")}</span></div>
       </div>
       <div class="sync-panel">
@@ -227,20 +233,13 @@ function renderHomeProgress(s: SyncState) {
 }
 
 // ---------- lista de puzzles ----------
-function relTime(ts: number) {
-  const d = ts - Date.now();
-  if (d <= 0) return t("now");
-  if (d < 3600_000) return t("inMin", { n: Math.ceil(d / 60_000) });
-  if (d < 86_400_000) return t("inHours", { n: Math.round(d / 3600_000) });
-  return t("inDays", { n: Math.round(d / 86_400_000) });
-}
-
 function puzzlesView(v: HTMLElement) {
   const filter = new URLSearchParams(location.hash.split("?")[1] ?? "").get("f") ?? "all";
   let list = [...getPuzzles()].sort((a, b) => b.date - a.date);
-  if (filter === "due") list = list.filter((p) => isDue(p) || isNew(p));
+  if (filter === "due") list = list.filter((p) => !isDone(p));
+  else if (filter === "done") list = list.filter(isDone);
   else if (["blunder", "mistake", "inaccuracy"].includes(filter)) list = list.filter((p) => p.severity === filter);
-  const tabs: [string, string][] = [["all", t("filterAll")], ["due", t("dueNow")], ["blunder", t("blunder")], ["mistake", t("mistake")], ["inaccuracy", t("inaccuracy")]];
+  const tabs: [string, string][] = [["all", t("filterAll")], ["due", t("pendingCount")], ["done", t("doneCount")], ["blunder", t("blunder")], ["mistake", t("mistake")], ["inaccuracy", t("inaccuracy")]];
   v.innerHTML = `
     <section class="list">
       <h1>${t("navPuzzles")} <small>${list.length}</small></h1>
@@ -254,7 +253,7 @@ function puzzlesView(v: HTMLElement) {
             <td>${esc(p.opponent)} <span class="muted">(${p.opponentRating})</span></td>
             <td>${p.moveNumber}${p.color === "w" ? "." : "…"} <b class="san">${figurine(p.playedSan)}</b></td>
             <td><span class="sev-ico">${clsIcon(p.missedWin ? "miss" : p.severity)}${p.missedWin ? t("missedWin") : t(p.severity)}</span></td>
-            <td>${isNew(p) ? `<span class="badge new">${t("newBadge")}</span>` : isMastered(p) ? `✓ ${relTime(p.srs.due)}` : relTime(p.srs.due)}</td>
+            <td>${isDone(p) ? `<span class="badge done">✓ ${t("solvedTag")}</span>` : isNew(p) ? `<span class="badge new">${t("newBadge")}</span>` : `<span class="muted">${t("pendingCount")}</span>`}</td>
             <td><a class="btn small" href="#/train/${encodeURIComponent(p.id)}">${t("train")}</a></td>
           </tr>`).join("")}
         </tbody>
@@ -343,7 +342,7 @@ function route() {
   const hash = location.hash.replace(/^#\/?/, "");
   const [path, arg] = hash.split("?")[0].split("/");
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", (a as HTMLElement).dataset.r === (path === "review" ? "games" : path)));
-  if (!getUser() && path !== "settings") return homeView(v);
+  if (!getUser() && path !== "settings" && path !== "account") return homeView(v);
   switch (path) {
     case "train":
       trainer = new Trainer(v, arg ? decodeURIComponent(arg) : undefined);
@@ -362,6 +361,9 @@ function route() {
     case "settings":
       settingsView(v);
       break;
+    case "account":
+      accountView(v);
+      break;
     default:
       homeView(v);
   }
@@ -373,6 +375,12 @@ if ("speechSynthesis" in window) speechSynthesis.addEventListener?.("voiceschang
 });
 installIconSprite();
 unlockAudio();
+initCloud();
+// dados vindos da nuvem: redesenha a tela atual (ou vai para o início se agora há usuário)
+window.addEventListener("cloud-pulled", () => {
+  const onAccount = location.hash.startsWith("#/account");
+  if (!onAccount && !location.hash.startsWith("#/train") && !location.hash.startsWith("#/review")) route();
+});
 // começa a baixar a voz neural do treinador no primeiro clique (fica em cache depois)
 const warmVoice = () => {
   if (settings().voice) prepareNeural();

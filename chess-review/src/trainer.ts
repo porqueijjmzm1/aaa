@@ -5,7 +5,7 @@ import { coach, lineFacts, msgToHtml, speak, stopSpeaking, type Msg } from "./co
 import { interactiveEngine, winPct, negate, type AnalysisResult } from "./engine";
 import { t, locale } from "./i18n";
 import { getPuzzles, updatePuzzle, getStats, saveStats, getUser, type Puzzle } from "./storage";
-import { pickNext, review, isDue, isNew, type Result } from "./srs";
+import { pickNext, review, isDone, isNew, type Result } from "./srs";
 import { play } from "./sound";
 import { coachAvatar, setMood } from "./avatar";
 import { sanOf } from "./analyzer";
@@ -28,6 +28,7 @@ export class Trainer {
   private recent: string[] = [];
   private reviewsSinceNew = 0;
   private retry: { id: string; after: number }[] = [];
+  private redo = false;
   private lastMsg: Msg = "";
   private token = 0; // invalida animações/tarefas de um puzzle anterior
   private unsub: (() => void) | null = null;
@@ -111,11 +112,11 @@ export class Trainer {
   private renderSession() {
     const all = getPuzzles();
     const st = getStats();
-    const due = all.filter((p) => isDue(p)).length;
-    const fresh = all.filter(isNew).length;
+    const done = all.filter(isDone).length;
+    const pending = all.length - done;
     this.$("#session").innerHTML = `
-      <div><b>${due}</b><span>${t("dueNow")}</span></div>
-      <div><b>${fresh}</b><span>${t("newCount")}</span></div>
+      <div><b>${pending}</b><span>${t("pendingCount")}</span></div>
+      <div><b>${done}</b><span>${t("doneCount")}</span></div>
       <div><b>${st.streak}🔥</b><span>${t("streak")}</span></div>
       <div><b>${st.solvedToday}</b><span>${t("solvedToday")}</span></div>`;
   }
@@ -135,7 +136,7 @@ export class Trainer {
       const p = all.find((x) => x.id === r.id);
       if (p) return { puzzle: p, infinite: false };
     }
-    return pickNext(all, this.recent, this.reviewsSinceNew);
+    return pickNext(all, this.recent, this.reviewsSinceNew, this.redo);
   }
 
   async next() {
@@ -167,7 +168,7 @@ export class Trainer {
     this.$("#pBottom").textContent = user;
     this.$(".player.top .dot").className = `dot ${puzzle.color === "w" ? "b" : "w"}`;
     this.$(".player.bottom .dot").className = `dot ${puzzle.color}`;
-    this.$("#turn").innerHTML = `${t("findBest", { color: t(puzzle.color === "w" ? "white" : "black") })} ${infinite ? `<div class="infinite">∞ ${t("infiniteMode")}</div>` : ""}`;
+    this.$("#turn").innerHTML = `${t("findBest", { color: t(puzzle.color === "w" ? "white" : "black") })} ${infinite ? `<div class="infinite">↻ ${t("redoMode")}</div>` : ""}`;
 
     // mostra o último lance do adversário com animação
     if (puzzle.prevFen && puzzle.prevMove) {
@@ -188,6 +189,22 @@ export class Trainer {
     this.$("#turn").innerHTML = "";
     this.$("#meta").innerHTML = "";
     this.$(".actions").classList.add("hidden");
+    this.renderSession();
+    const all = getPuzzles();
+    if (all.length && all.every(isDone)) {
+      // tudo resolvido: não repete sozinho, mas deixa refazer se quiser
+      this.say(t("allDoneText"), "good");
+      this.$("#bubble").insertAdjacentHTML(
+        "beforeend",
+        `<br><a class="btn primary small" href="#/games">${t("analyzeMore")}</a> <button class="btn small" id="redoBtn">↻ ${t("redoSolved")}</button>`,
+      );
+      this.$("#redoBtn").onclick = () => {
+        this.redo = true;
+        this.$(".actions").classList.remove("hidden");
+        void this.next();
+      };
+      return;
+    }
     this.say(`${t("emptyTitle")}. ${t("emptyText")}`);
     this.$("#bubble").insertAdjacentHTML("beforeend", `<br><a class="btn primary small" href="#/">${t("goSync")}</a>`);
   }

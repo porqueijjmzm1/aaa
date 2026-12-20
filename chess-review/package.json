@@ -16,6 +16,7 @@
     "@diffusionstudio/vits-web": "^1.0.3",
     "chess.js": "^1.4.0",
     "cm-chessboard": "^8.15.8",
+    "firebase": "^11.10.0",
     "stockfish": "18.0.8"
   },
   "devDependencies": {
