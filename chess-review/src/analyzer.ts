@@ -1,8 +1,19 @@
 // Analisa uma partida com o Stockfish e transforma os erros do usuário em puzzles.
 import { Chess, type Move } from "chess.js";
-import { Engine, winPct, negate, type AnalysisResult } from "./engine";
-import type { GameRecord, GameReview, MoveClass, Puzzle, ReviewMove, Score, Severity } from "./storage";
+import { Engine, winPctK, negate, type AnalysisResult } from "./engine";
+import { REVIEW_VERSION, type GameRecord, type GameReview, type MoveClass, type Puzzle, type ReviewMove, type Score, type Severity } from "./storage";
 import { newSRS } from "./srs";
+import { bookKey } from "./bookkey.mjs";
+
+interface Book { pos: Set<string>; names: string[]; ends: Record<string, number> }
+let bookP: Promise<Book> | null = null;
+/** Livro de aberturas (lichess-org/chess-openings, CC0), carregado sob demanda. */
+function loadBook(): Promise<Book> {
+  return (bookP ??= import("./book.json").then((m) => {
+    const d = (m.default ?? m) as { p: string; n: string[]; e: Record<string, number> };
+    return { pos: new Set(d.p.split(",")), names: d.n, ends: d.e };
+  }));
+}
 
 const VALUES: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
@@ -73,9 +84,46 @@ export interface AnalysisOutput {
   review: GameReview;
 }
 
-/** Precisão de um lance a partir da perda de % de vitória (fórmula do Lichess). */
-function moveAccuracy(loss: number) {
-  return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, loss)) - 3.1669));
+
+/** Precisão de um lance a partir da queda de % de vitória (fórmula do Lichess). */
+function moveAccuracy(before: number, after: number) {
+  if (after >= before) return 100;
+  const raw = 103.1668100711649 * Math.exp(-0.04354415386753951 * (before - after)) - 3.166924740191411 + 1;
+  return Math.max(0, Math.min(100, raw));
+}
+
+function stdDev(xs: number[]) {
+  const m = xs.reduce((a, b) => a + b, 0) / xs.length;
+  return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length);
+}
+
+/**
+ * Precisão da partida exatamente como o Lichess: média ponderada pela volatilidade
+ * (desvio-padrão numa janela deslizante) combinada com a média harmônica, que pune
+ * muito mais os lances ruins do que uma média simples.
+ */
+export function gameAccuracy(whiteWins: number[], drops: number[]): { w: number; b: number } {
+  const n = whiteWins.length - 1;
+  if (n < 1) return { w: 0, b: 0 };
+  const win = Math.max(2, Math.min(8, Math.floor(n / 10)));
+  const windows: number[][] = [];
+  for (let i = 0; i < win - 2; i++) windows.push(whiteWins.slice(0, win));
+  for (let i = 0; i + win <= whiteWins.length; i++) windows.push(whiteWins.slice(i, i + win));
+  const weights = windows.map((w) => Math.max(0.5, Math.min(12, stdDev(w))));
+  const per: Record<"w" | "b", { a: number; w: number }[]> = { w: [], b: [] };
+  for (let i = 0; i < n; i++) {
+    const white = i % 2 === 0;
+    const a = moveAccuracy(drops[i], 0);
+    per[white ? "w" : "b"].push({ a, w: weights[i] ?? 1 });
+  }
+  const one = (xs: { a: number; w: number }[]) => {
+    if (!xs.length) return 0;
+    const wsum = xs.reduce((s, x) => s + x.w, 0);
+    const weighted = xs.reduce((s, x) => s + x.a * x.w, 0) / wsum;
+    const harmonic = xs.length / xs.reduce((s, x) => s + 1 / Math.max(x.a, 1), 0);
+    return Math.round(((weighted + harmonic) / 2) * 10) / 10;
+  };
+  return { w: one(per.w), b: one(per.b) };
 }
 
 /** Peças (cavalo ou maior) do lado `color` que podem ser capturadas com lucro. */
@@ -112,21 +160,40 @@ function sacrificedPiece(fenBefore: string, fenAfter: string, mv: Move): string 
   return best;
 }
 
+/**
+ * Classificação no estilo do Chess.com, por perda de pontos esperados (% de vitória):
+ * Melhor 0 · Excelente <2 · Bom <5 · Imprecisão <10 · Erro <20 · Capivarada ≥20.
+ */
+const K_SHARP = 0.00368208;
+const K_FLAT = K_SHARP / 4;
+
+function cpOf(s: Score) {
+  if (s.mate !== undefined) return s.mate > 0 ? 3000 - s.mate * 10 : -3000 - s.mate * 10;
+  return Math.max(-2000, Math.min(2000, s.cp ?? 0));
+}
+function sameScore(a: Score, b: Score) {
+  if (a.mate !== undefined || b.mate !== undefined) return a.mate === b.mate;
+  return Math.abs((a.cp ?? 0) - (b.cp ?? 0)) <= 10;
+}
+
 function classify(o: {
-  ply: number; legalCount: number; isBest: boolean; loss: number; winBefore: number; winAfter: number;
-  secondGap: number; sac?: string; standardStart: boolean; mate: boolean; lostMate: boolean;
+  legalCount: number; isBest: boolean; loss: number; winBefore: number; winAfter: number;
+  secondGap: number; cpLoss: number; sac?: string; mateSac: boolean; book: boolean; lostMate: boolean; oppErred: boolean; recapture: boolean;
 }): MoveClass {
-  const { ply, legalCount, isBest, loss, winBefore, winAfter, secondGap, sac } = o;
+  const { legalCount, isBest, loss, winBefore, winAfter, secondGap, sac } = o;
+  if (o.book) return "book";
   if (legalCount === 1) return "forced";
-  if (loss >= 30) return "blunder";
-  if ((winBefore >= 75 && winAfter <= 60 && loss >= 10) || o.lostMate) return "miss";
-  if (loss >= 20) return "mistake";
-  if (loss >= 10) return "inaccuracy";
-  if (sac && loss <= 2 && winAfter >= 50 && winBefore <= 95) return "brilliant";
-  if (o.standardStart && ply < 12 && loss < 3 && winBefore > 35 && winBefore < 65 && !o.mate) return "book";
-  if (isBest && secondGap >= 15 && winBefore > 10 && winBefore < 95) return "great";
-  if (isBest || loss < 1) return "best";
-  if (loss < 3) return "excellent";
+  // Lance perdido: o adversário errou (ou havia mate) e você não aproveitou, mas não entregou a partida.
+  const missedChance = (o.oppErred && winBefore >= 70 && loss >= 10) || o.lostMate;
+  if (missedChance && winAfter >= 40) return "miss";
+  if (loss >= 20) return "blunder";
+  if (loss >= 10) return "mistake";
+  if (loss >= 5) return "inaccuracy";
+  if (sac && loss <= 2 && winAfter >= 50 && (winBefore <= 95 || o.mateSac)) return "brilliant";
+  if (isBest && !o.recapture && secondGap >= 20 && winBefore > 15 && winBefore < 90 && winAfter >= 40) return "great";
+  if (isBest) return "best";
+  // só o lance do motor é "Melhor"; em posições decididas a perda em centipeões também conta
+  if (loss < 2 && o.cpLoss < 120) return "excellent";
   return "good";
 }
 
@@ -136,6 +203,12 @@ export async function analyzeGame(game: GameRecord, engine: Engine, opt: Analyze
   const history = chess.history({ verbose: true });
   const fens = history.length ? [history[0].before, ...history.map((m) => m.after)] : [chess.fen()];
   const me = game.userColor;
+  // % de vitória (curva do Lichess) e uma curva "plana", que continua medindo a perda
+  // quando a posição já está decidida (ex.: entregar a dama com +12 ainda é um erro).
+  const winPct = (sc: Score) => winPctK(sc, K_SHARP);
+  const accWin = (sc: Score) => winPctK(sc, K_SHARP, 1500);
+  const flatWin = (sc: Score) => winPctK(sc, K_FLAT, 4000);
+  const moverDrops: number[] = [];
   const evals = new Map<number, PosEval>();
 
   const getEval = async (i: number) => {
@@ -150,10 +223,13 @@ export async function analyzeGame(game: GameRecord, engine: Engine, opt: Analyze
 
   const puzzles: Puzzle[] = [];
   const moves: ReviewMove[] = [];
-  const accSum = { w: 0, b: 0 };
-  const accN = { w: 0, b: 0 };
   const ev0 = await getEval(0);
   const e0 = toWhite(scoreFor(ev0, fens[0], "w"), "w");
+  const whiteWins = [accWin(e0)];
+  const book = await loadBook();
+  const standardStart = fens[0].startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w");
+  let inBook = standardStart;
+  let opening: string | undefined;
 
   for (let i = 0; i < history.length; i++) {
     const move = history[i];
@@ -169,22 +245,35 @@ export async function analyzeGame(game: GameRecord, engine: Engine, opt: Analyze
     const after = scoreFor(evAfter, fens[i + 1], mover);
     const bestWin = winPct(before);
     const afterWin = winPct(after);
-    const isBest = !!best && played === best.pv[0];
-    const loss = isBest ? 0 : Math.max(0, bestWin - afterWin);
+    const twin = evBefore.lines.find((l) => l.pv[0] === played);
+    const isBest = !!best && (played === best.pv[0] || (!!twin && sameScore(twin.score, best.score)));
+    const cpLoss = cpOf(before) - cpOf(after);
+    const loss = isBest ? 0 : Math.max(0, bestWin - afterWin, flatWin(before) - flatWin(after));
     const second = evBefore.lines[1];
     const secondGap = second ? bestWin - winPct(second.score) : 0;
     const legalCount = new Chess(fens[i]).moves().length;
     const sac = sacrificedPiece(fens[i], fens[i + 1], move);
+    const key = bookKey(fens[i + 1]);
+    inBook = inBook && book.pos.has(key);
+    if (inBook && key in book.ends) opening = book.names[book.ends[key]];
+    const prev = moves[i - 1];
     const c = classify({
-      ply: i, legalCount, isBest, loss, winBefore: bestWin, winAfter: afterWin, secondGap, sac,
-      standardStart: fens[0].startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w"),
-      mate: move.san.includes("#"),
-      lostMate: before.mate !== undefined && before.mate > 0 && before.mate <= 3 && !(after.mate !== undefined && after.mate > 0),
+      legalCount, isBest, loss, cpLoss, winBefore: bestWin, winAfter: afterWin, secondGap, sac,
+      book: inBook,
+      // sacrifício que força mate (ex.: Qb8+!! na partida da Ópera) também é brilhante
+      mateSac: !!sac && after.mate !== undefined && after.mate > 0 && !move.san.includes("#") && (before.mate === undefined || before.mate <= 0 || after.mate <= before.mate),
+      lostMate: before.mate !== undefined && before.mate > 0 && before.mate <= 3 && !(after.mate !== undefined && after.mate > 0) && afterWin < 95,
+      oppErred: !!prev && ["mistake", "blunder", "miss"].includes(prev.c),
+      recapture: i > 0 && !!history[i - 1].captured && history[i - 1].to === move.to && !!move.captured,
     });
 
-    accSum[mover] += moveAccuracy(loss);
-    accN[mover]++;
-    const rm: ReviewMove = { u: played, s: move.san, c, e: toWhite(scoreFor(evAfter, fens[i + 1], "w"), "w"), l: Math.round(loss) };
+    const eWhite = toWhite(scoreFor(evAfter, fens[i + 1], "w"), "w");
+    const eWhitePrev = i === 0 ? e0 : moves[i - 1].e;
+    whiteWins.push(accWin(eWhite));
+    const sign = mover === "w" ? 1 : -1;
+    const drop = (f: (x: Score) => number) => sign * (f(eWhitePrev) - f(eWhite));
+    moverDrops.push(isBest ? 0 : Math.max(0, drop(accWin), drop(flatWin)));
+    const rm: ReviewMove = { u: played, s: move.san, c, e: eWhite, l: Math.round(loss) };
     if (best && !isBest) {
       rm.b = best.pv[0];
       rm.bs = sanOf(fens[i], best.pv[0]);
@@ -199,9 +288,9 @@ export async function analyzeGame(game: GameRecord, engine: Engine, opt: Analyze
     if (mover !== me || history.length < 6 || !best || best.pv.length === 0 || isBest) continue;
 
     let severity: Severity | null = null;
-    if (loss >= 30) severity = "blunder";
-    else if (loss >= 20) severity = "mistake";
-    else if (loss >= 10 && opt.includeInaccuracies) severity = "inaccuracy";
+    if (loss >= 20) severity = "blunder";
+    else if (loss >= 10) severity = "mistake";
+    else if (loss >= 5 && opt.includeInaccuracies) severity = "inaccuracy";
     // Mate perdido também é erro, mesmo se ainda estiver ganhando.
     if (!severity && before.mate !== undefined && before.mate > 0 && before.mate <= 3 && !(after.mate && after.mate > 0)) {
       severity = "mistake";
@@ -237,7 +326,7 @@ export async function analyzeGame(game: GameRecord, engine: Engine, opt: Analyze
       after: toWhite(after, me),
       loss: Math.round(loss),
       severity,
-      missedWin: bestWin >= 75 && afterWin <= 60,
+      missedWin: c === "miss" || (bestWin >= 75 && afterWin <= 60),
       moveNumber,
       phase: phaseOf(fens[i], moveNumber),
       opponent: game.opponent,
@@ -249,9 +338,6 @@ export async function analyzeGame(game: GameRecord, engine: Engine, opt: Analyze
       srs: newSRS(),
     });
   }
-  const acc = {
-    w: accN.w ? Math.round((accSum.w / accN.w) * 10) / 10 : 0,
-    b: accN.b ? Math.round((accSum.b / accN.b) * 10) / 10 : 0,
-  };
-  return { puzzles, review: { v: 1, e0, moves, acc } };
+  const acc = gameAccuracy(whiteWins, moverDrops);
+  return { puzzles, review: { v: REVIEW_VERSION, e0, moves, acc, op: opening } };
 }

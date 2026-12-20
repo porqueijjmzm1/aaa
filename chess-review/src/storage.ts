@@ -105,8 +105,12 @@ export interface ReviewMove {
   sac?: string; // peça sacrificada (lances brilhantes)
 }
 
+/** Versão do algoritmo de análise: revisões antigas são refeitas automaticamente. */
+export const REVIEW_VERSION = 2;
+
 export interface GameReview {
-  v: 1;
+  v: number;
+  op?: string; // nome da abertura
   e0: Score;
   moves: ReviewMove[];
   acc: { w: number; b: number };
@@ -136,7 +140,7 @@ const defaultSettings: Settings = {
   voice: true,
   voiceURI: "",
   voiceRate: 1.05,
-  depth: 12,
+  depth: 16,
   includeInaccuracies: false,
   timeClasses: ["bullet", "blitz", "rapid", "daily"],
   gamesToSync: 25,
@@ -170,7 +174,10 @@ function write(key: string, value: unknown) {
 
 let settingsCache: Settings | null = null;
 export function settings(): Settings {
-  if (!settingsCache) settingsCache = { ...defaultSettings, ...read<Partial<Settings>>(K.settings, {}) };
+  if (!settingsCache) {
+    settingsCache = { ...defaultSettings, ...read<Partial<Settings>>(K.settings, {}) };
+    if (settingsCache.depth < 16) settingsCache.depth = 16; // profundidade antiga (12) era rasa demais
+  }
   return settingsCache;
 }
 export function saveSettings(patch: Partial<Settings>) {
@@ -238,7 +245,8 @@ export function setLastSync(ts: number) {
 
 const RV = "ri.rv.";
 export function getReview(gameId: string): GameReview | null {
-  return read<GameReview | null>(RV + gameId, null);
+  const r = read<GameReview | null>(RV + gameId, null);
+  return r && r.v === REVIEW_VERSION ? r : null;
 }
 export function saveReview(gameId: string, r: GameReview) {
   try {

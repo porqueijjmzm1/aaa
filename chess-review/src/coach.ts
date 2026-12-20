@@ -306,8 +306,8 @@ export const reviewCoach = {
     const list = parts.length ? parts.join(", ") : L("nenhum erro sério", "no serious mistakes");
     const verdict = acc >= 90 ? L("Partida excelente!", "Excellent game!") : acc >= 75 ? L("Boa partida.", "Good game.") : acc >= 60 ? L("Deu para aprender bastante aqui.", "Lots to learn here.") : L("Partida difícil, vamos ver onde melhorar.", "A tough one, let's see where to improve.");
     return L(
-      `Revisão da partida contra ${g.opponent}: ${res}. Sua precisão foi de ${Math.round(acc)} por cento, com ${list}. ${verdict} Use as setas para avançar.`,
-      `Game review against ${g.opponent}: ${res}. Your accuracy was ${Math.round(acc)} percent, with ${list}. ${verdict} Use the arrows to step through.`,
+      `Revisão da partida contra ${g.opponent}: ${res}. Sua precisão foi de ${acc.toFixed(1).replace(".0", "").replace(".", ",")} por cento, com ${list}. ${verdict} Use as setas para avançar.`,
+      `Game review against ${g.opponent}: ${res}. Your accuracy was ${acc.toFixed(1).replace(".0", "")} percent, with ${list}. ${verdict} Use the arrows to step through.`,
     );
   },
 

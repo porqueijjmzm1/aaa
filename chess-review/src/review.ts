@@ -118,6 +118,7 @@ export class ReviewView {
         </div>
         <aside class="panel">
           <div class="coach-head"><span class="title">${t("gameReview")}</span><span class="muted">${t("coachName")}</span></div>
+          ${r.op ? `<div class="opening-name">${clsIcon("book")}<span>${esc(r.op.replace(/^[A-E]\d\d /, ""))}</span><small>${esc(r.op.slice(0, 3))}</small></div>` : ""}
           <div class="coach">
             <div class="avatar">${coachAvatar()}</div>
             <div class="bubble"><p id="bubble"></p></div>

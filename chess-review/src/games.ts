@@ -1,6 +1,6 @@
 // Tela "Partidas": todas as partidas sincronizadas, taxa de vitórias e gráfico de rating no tempo.
 import { lang, locale, t } from "./i18n";
-import { getGames, getUser, type GameRecord, type TimeClass } from "./storage";
+import { getGames, getReview, getUser, type GameRecord, type TimeClass } from "./storage";
 import { isSyncing, syncGames, syncState, onSync } from "./sync";
 
 type TcFilter = TimeClass | "all";
@@ -176,7 +176,8 @@ function drawElo(box: HTMLElement, list: GameRecord[]) {
 function rowHtml(g: GameRecord) {
   const res = g.result === "win" ? "+" : g.result === "loss" ? "−" : "=";
   const date = new Date(g.endTime).toLocaleDateString(locale(), { day: "2-digit", month: "short", year: "numeric" });
-  const acc = g.accuracy ? `<span class="acc-pill">${g.accuracy[g.userColor].toFixed(1)}</span>` : "";
+  const fresh = g.status === "analyzed" && !!getReview(g.id);
+  const acc = fresh && g.accuracy ? `<span class="acc-pill">${g.accuracy[g.userColor].toFixed(1)}</span>` : "";
   return `<a class="grow" href="#/review/${encodeURIComponent(g.id)}">
     <span class="gres ${g.result}" title="${t(g.result)}">${res}</span>
     <span class="gtc" title="${t(g.timeClass)}" style="color:${TC_COLOR[g.timeClass]}">${TC_ICON[g.timeClass]}<small>${tcLabel(g)}</small></span>
@@ -186,7 +187,7 @@ function rowHtml(g: GameRecord) {
     </span>
     <span class="ghow"><b class="${g.result}">${t(g.result)}</b><small class="muted">${howLabel(g.how)}</small></span>
     <span class="gdate muted">${date}</span>
-    <span class="gact">${g.status === "analyzed" ? `${acc}<span class="btn small">📋 ${t("review")}</span>` : `<span class="btn small primary">⚡ ${L("Analisar", "Analyze")}</span>`}</span>
+    <span class="gact">${fresh ? `${acc}<span class="btn small">📋 ${t("review")}</span>` : `<span class="btn small primary">⚡ ${L("Analisar", "Analyze")}</span>`}</span>
   </a>`;
 }
 

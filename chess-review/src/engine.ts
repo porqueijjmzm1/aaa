@@ -133,6 +133,21 @@ export function winPct(s: Score): number {
   return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
 }
 
+/**
+ * % de vitória dependente do nível (como os "pontos esperados" do Chess.com):
+ * para jogadores fracos uma vantagem vale menos, porque o jogo ainda vira muito.
+ */
+export function ratingK(rating: number) {
+  const f = Math.max(0.4, Math.min(1, 0.4 + (0.6 * (rating - 200)) / 1800));
+  return 0.00368208 * f;
+}
+export function winPctK(s: Score, k: number, mateCp = 0): number {
+  if (s.mate !== undefined && !mateCp) return s.mate > 0 ? 100 : 0;
+  const cap = Math.max(2000, mateCp);
+  const cp = s.mate !== undefined ? (s.mate > 0 ? mateCp : -mateCp) : Math.max(-cap, Math.min(cap, s.cp ?? 0));
+  return 50 + 50 * (2 / (1 + Math.exp(-k * cp)) - 1);
+}
+
 export function negate(s: Score): Score {
   if (s.mate !== undefined) return { mate: -s.mate };
   return { cp: -(s.cp ?? 0) };

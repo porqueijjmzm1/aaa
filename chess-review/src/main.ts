@@ -287,7 +287,7 @@ function settingsView(v: HTMLElement) {
         <select data-k="boardTheme">${["green", "brown", "blue"].map((x) => `<option ${x === s.boardTheme ? "selected" : ""}>${x}</option>`).join("")}</select></div>
       <hr/>
       <div class="field"><label>${t("depth")} <b id="depthV">${s.depth}</b></label>
-        <input type="range" min="8" max="20" step="1" data-k="depth" value="${s.depth}"/><small class="muted">${t("depthHelp")}</small></div>
+        <input type="range" min="16" max="22" step="1" data-k="depth" value="${s.depth}"/><small class="muted">${t("depthHelp")}</small></div>
       <div class="field"><label><input type="checkbox" data-k="includeInaccuracies" ${s.includeInaccuracies ? "checked" : ""}/> ${t("includeInaccuracies")}</label></div>
       <div class="field"><label><input type="checkbox" data-k="autoSync" ${s.autoSync ? "checked" : ""}/> ${t("autoSync")}</label></div>
       <hr/>
