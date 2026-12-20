@@ -8,7 +8,7 @@ import { bookKey } from "./bookkey.mjs";
 interface Book { pos: Set<string>; names: string[]; ends: Record<string, number> }
 let bookP: Promise<Book> | null = null;
 /** Livro de aberturas (lichess-org/chess-openings, CC0), carregado sob demanda. */
-function loadBook(): Promise<Book> {
+export function loadBook(): Promise<Book> {
   return (bookP ??= import("./book.json").then((m) => {
     const d = (m.default ?? m) as { p: string; n: string[]; e: Record<string, number> };
     return { pos: new Set(d.p.split(",")), names: d.n, ends: d.e };

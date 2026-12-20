@@ -1,4 +1,5 @@
 // O treinador: gera os comentários (texto + fala) e cuida do text-to-speech.
+import { explainMove, explainShort, openingLabel } from "./explain";
 import { Chess, type Square } from "chess.js";
 import { lang } from "./i18n";
 import { settings, type Puzzle, type MoveClass, type ReviewMove, type GameRecord, type GameReview } from "./storage";
@@ -311,10 +312,13 @@ export const reviewCoach = {
     );
   },
 
-  move(m: ReviewMove, fenBefore: string, ply: number, isUser: boolean, opponent: string): Msg {
+  move(m: ReviewMove, fenBefore: string, ply: number, isUser: boolean, opponent: string, ctx: { prev?: ReviewMove; opening?: string } = {}): Msg {
     const color = ply % 2 === 0 ? "w" : "b";
     const who = isUser ? "" : L(`${opponent}: `, `${opponent}: `);
     const san = `[[${m.s}]]`;
+    const prev = ctx.prev ? { to: ctx.prev.u.slice(2, 4), captured: ctx.prev.s.includes("x") } : undefined;
+    const ex = explainMove(fenBefore, m.u, { ply, prev, warn: isBad(m.c) });
+    const exs = ex ? ` ${ex}` : "";
     const sc = moverScore(m, color);
     const mateNow = sc.mate !== undefined && sc.mate > 0;
     const mateTxt = mateNow ? L(` Agora há mate em ${sc.mate}.`, ` Now there's mate in ${sc.mate}.`) : "";
@@ -323,21 +327,21 @@ export const reviewCoach = {
       case "brilliant":
         return who + L(`Brilhante! ${san} sacrifica ${pieceName(m.sac ?? "n", "def")} e o adversário não pode aproveitar.`, `Brilliant! ${san} sacrifices ${pieceName(m.sac ?? "n", "def")} and it can't be exploited.`) + mateTxt;
       case "great":
-        return who + L(`Ótimo lance! ${san} era o único lance que segurava a posição.`, `Great move! ${san} was the only move that held.`) + mateTxt;
+        return who + L(`Ótimo lance! ${san}:${exs} Era o único lance que segurava a posição.`, `Great move! ${san}:${exs} It was the only move that held.`) + mateTxt;
       case "best":
-        return who + pick(L([`${san}, o melhor lance.`, `${san}. Precisão de motor.`, `${san} é exatamente o que o Stockfish jogaria.`], [`${san}, the best move.`, `${san}. Engine-level precision.`, `${san} is exactly the engine's choice.`])) + mateTxt;
+        return who + `${san}:${exs} ` + pick(L(["O melhor lance.", "Exatamente o lance do motor.", "Melhor lance!"], ["The best move.", "Exactly the engine's move.", "Best move!"])) + mateTxt;
       case "excellent":
-        return who + L(`${san}, excelente.`, `${san}, excellent.`) + mateTxt;
+        return who + `${san}:${exs} ` + pick(L(["Excelente.", "Muito bom lance."], ["Excellent.", "A very good move."])) + mateTxt;
       case "good":
-        return who + L(`${san} é bom, mas [[${m.bs}]] era um pouco melhor.`, `${san} is good, but [[${m.bs}]] was slightly better.`);
+        return who + `${san}:${exs} ` + L(`Bom, mas [[${m.bs}]] era um pouco melhor.`, `Good, but [[${m.bs}]] was slightly better.`);
       case "book":
-        return who + L(`${san}, lance de teoria.`, `${san}, a book move.`);
+        return who + `${san}:${exs} ` + (ctx.opening ? L(`Isso é a ${openingLabel(ctx.opening)}.`, `This is the ${openingLabel(ctx.opening)}.`) : L("Lance de teoria.", "A book move."));
       case "forced":
-        return who + L(`${san}, lance forçado.`, `${san}, forced.`);
+        return who + `${san}:${exs} ` + L("Era o único lance possível.", "It was the only legal move.");
     }
     // imprecisão, erro, vitória perdida, capivarada
     const label = { inaccuracy: L("uma imprecisão", "an inaccuracy"), mistake: L("um erro", "a mistake"), miss: L("uma vitória perdida", "a missed win"), blunder: L("uma capivarada", "a blunder") }[m.c as "inaccuracy"];
-    let head = isUser ? L(`${san} é ${label}.`, `${san} is ${label}.`) : L(`${opponent} errou: ${san} é ${label}.`, `${opponent} slipped: ${san} is ${label}.`);
+    let head = (isUser ? L(`${san} é ${label}.`, `${san} is ${label}.`) : L(`${opponent} errou: ${san} é ${label}.`, `${opponent} slipped: ${san} is ${label}.`)) + exs;
     if (m.bs && m.bl?.length) {
       const prevMate = undefined;
       const bf = lineFacts(fenBefore, m.bl, prevMate);
@@ -345,6 +349,10 @@ export const reviewCoach = {
       if (bf.fork.length >= 2) why = L(", com um garfo", ", with a fork");
       else if (bf.gain >= 1) why = L(`, ganhando ${materialDesc(bf.gain, bf.biggest)}`, `, winning ${materialDesc(bf.gain, bf.biggest)}`);
       else if (bf.check) why = L(", com xeque", ", with check");
+      else if (m.b) {
+        const sh = explainShort(fenBefore, m.b, ply);
+        if (sh) why = `: ${sh.charAt(0).toLowerCase()}${sh.slice(1)}`;
+      }
       head += L(` O melhor era [[${m.bs}]]${why}.`, ` Best was [[${m.bs}]]${why}.`);
     }
     if (m.r?.length) {

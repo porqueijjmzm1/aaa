@@ -8,6 +8,9 @@ import { getGames, getReview, getPuzzles, getUser, settings, saveSettings, type 
 import { analyzeNow, ensurePgn } from "./sync";
 import { coachAvatar, setMood } from "./avatar";
 import { clsIcon } from "./icons";
+import { loadBook } from "./analyzer";
+import { bookKey } from "./bookkey.mjs";
+import { openingLabel } from "./explain";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -18,6 +21,7 @@ export class ReviewView {
   private game!: GameRecord;
   private review!: GameReview;
   private fens: string[] = [];
+  private book: Awaited<ReturnType<typeof loadBook>> | null = null;
   private ply = 0;
   private auto = false;
   private token = 0;
@@ -28,6 +32,7 @@ export class ReviewView {
   constructor(private root: HTMLElement, private gameId: string) {}
 
   mount() {
+    void loadBook().then((b) => (this.book = b));
     const game = getGames().find((g) => g.id === this.gameId);
     if (!game) {
       this.root.innerHTML = `<p class="muted">${t("reviewNotFound")}</p>`;
@@ -118,7 +123,7 @@ export class ReviewView {
         </div>
         <aside class="panel">
           <div class="coach-head"><span class="title">${t("gameReview")}</span><span class="muted">${t("coachName")}</span></div>
-          ${r.op ? `<div class="opening-name">${clsIcon("book")}<span>${esc(r.op.replace(/^[A-E]\d\d /, ""))}</span><small>${esc(r.op.slice(0, 3))}</small></div>` : ""}
+          ${r.op ? `<div class="opening-name">${clsIcon("book")}<span>${esc(openingLabel(r.op))}</span><small>${esc(r.op.slice(0, 3))}</small></div>` : ""}
           <div class="coach">
             <div class="avatar">${coachAvatar()}</div>
             <div class="bubble"><p id="bubble"></p></div>
@@ -361,7 +366,9 @@ export class ReviewView {
     else {
       const m = this.review.moves[p - 1];
       const isUser = ((p - 1) % 2 === 0 ? "w" : "b") === this.game.userColor;
-      msg = reviewCoach.move(m, this.fens[p - 1], p - 1, isUser, this.game.opponent);
+      const key = bookKey(this.fens[p]);
+      const opening = m.c === "book" && this.book && key in this.book.ends ? this.book.names[this.book.ends[key]] : undefined;
+      msg = reviewCoach.move(m, this.fens[p - 1], p - 1, isUser, this.game.opponent, { prev: this.review.moves[p - 2], opening });
       notable = NOTABLE.includes(m.c) || m.s.includes("#");
       const b = this.$("#bubble");
       b.parentElement!.className = `bubble ${isBad(m.c) ? "bad" : m.c === "brilliant" || m.c === "great" ? "good" : ""}`;
