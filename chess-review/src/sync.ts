@@ -1,8 +1,8 @@
 // Sincronização: baixa partidas do Chess.com e analisa em segundo plano.
 import { fetchRecentGames, UserNotFoundError } from "./chesscom";
 import { analyzeGame, StoppedError } from "./analyzer";
-import { backgroundEngine } from "./engine";
-import { addPuzzles, getGames, saveGames, settings, setLastSync, upsertGame, getPuzzles } from "./storage";
+import { backgroundEngine, interactiveEngine } from "./engine";
+import { addPuzzles, saveReview, getGames, saveGames, settings, setLastSync, upsertGame, getPuzzles } from "./storage";
 import { t } from "./i18n";
 
 export interface SyncState {
@@ -82,15 +82,16 @@ export async function analyzePending() {
       const game = queue[i];
       set({ gameIndex: i + 1, gameTotal: total, ply: 0, message: t("analyzing", { i: i + 1, n: total, m: 1 }) });
       try {
-        const puzzles = await analyzeGame(game, engine, {
+        const { puzzles, review } = await analyzeGame(game, engine, {
           depth: settings().depth,
           includeInaccuracies: settings().includeInaccuracies,
           shouldStop: () => stopFlag,
           onMove: (ply, plies) => set({ ply, plies, message: t("analyzing", { i: i + 1, n: total, m: Math.floor(ply / 2) + 1 }) }),
         });
         addPuzzles(puzzles);
+        saveReview(game.id, review);
         found += puzzles.length;
-        upsertGame({ ...game, status: "analyzed", puzzleCount: puzzles.length });
+        upsertGame({ ...game, status: "analyzed", puzzleCount: puzzles.length, accuracy: review.acc });
         set({ newPuzzles: found });
       } catch (e) {
         if (e instanceof StoppedError) throw e;
@@ -113,4 +114,21 @@ export function stopAnalysis() {
 
 export function totalPuzzles() {
   return getPuzzles().length;
+}
+
+/** Analisa uma partida agora (para a revisão de uma partida antiga, sem dados lance a lance). */
+export async function analyzeNow(gameId: string, onMove?: (ply: number, total: number) => void) {
+  const game = getGames().find((g) => g.id === gameId);
+  if (!game || !game.pgn) throw new Error("no pgn");
+  const engine = interactiveEngine();
+  await engine.whenReady();
+  const { puzzles, review } = await analyzeGame(game, engine, {
+    depth: settings().depth,
+    includeInaccuracies: settings().includeInaccuracies,
+    onMove,
+  });
+  addPuzzles(puzzles);
+  saveReview(game.id, review);
+  upsertGame({ ...getGames().find((g) => g.id === gameId)!, status: "analyzed", puzzleCount: Math.max(game.puzzleCount, puzzles.length), accuracy: review.acc });
+  return review;
 }

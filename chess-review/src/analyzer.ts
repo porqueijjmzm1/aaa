@@ -1,7 +1,7 @@
 // Analisa uma partida com o Stockfish e transforma os erros do usuário em puzzles.
-import { Chess, type Move } from "chess.js";
+import { Chess, type Move, type Square } from "chess.js";
 import { Engine, winPct, negate, type AnalysisResult } from "./engine";
-import type { GameRecord, Puzzle, Score, Severity } from "./storage";
+import type { GameRecord, GameReview, MoveClass, Puzzle, ReviewMove, Score, Severity } from "./storage";
 import { newSRS } from "./srs";
 
 const VALUES: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -68,12 +68,54 @@ export interface AnalyzeOptions {
 
 export class StoppedError extends Error {}
 
-export async function analyzeGame(game: GameRecord, engine: Engine, opt: AnalyzeOptions): Promise<Puzzle[]> {
+export interface AnalysisOutput {
+  puzzles: Puzzle[];
+  review: GameReview;
+}
+
+/** Precisão de um lance a partir da perda de % de vitória (fórmula do Lichess). */
+function moveAccuracy(loss: number) {
+  return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, loss)) - 3.1669));
+}
+
+/** Detecta sacrifício: a peça que se moveu (cavalo ou maior) fica onde pode ser capturada com lucro. */
+function sacrificedPiece(fenAfter: string, mv: Move): string | undefined {
+  if (mv.piece === "p" || mv.piece === "k" || mv.promotion) return undefined;
+  const v = VALUES[mv.piece];
+  const gained = mv.captured ? VALUES[mv.captured] : 0;
+  if (v - gained < 2) return undefined;
+  const c = new Chess(fenAfter);
+  const opp = mv.color === "w" ? "b" : "w";
+  const attackers = c.attackers(mv.to as Square, opp);
+  if (!attackers.length) return undefined;
+  const cheapest = Math.min(...attackers.map((sq) => VALUES[c.get(sq)!.type] || 100));
+  const defended = c.isAttacked(mv.to as Square, mv.color);
+  return !defended || cheapest < v ? mv.piece : undefined;
+}
+
+function classify(o: {
+  ply: number; legalCount: number; isBest: boolean; loss: number; winBefore: number; winAfter: number;
+  secondGap: number; sac?: string; standardStart: boolean; mate: boolean; lostMate: boolean;
+}): MoveClass {
+  const { ply, legalCount, isBest, loss, winBefore, winAfter, secondGap, sac } = o;
+  if (legalCount === 1) return "forced";
+  if (loss >= 30) return "blunder";
+  if ((winBefore >= 75 && winAfter <= 60 && loss >= 10) || o.lostMate) return "miss";
+  if (loss >= 20) return "mistake";
+  if (loss >= 10) return "inaccuracy";
+  if (sac && loss <= 2 && winAfter >= 50 && winBefore <= 95) return "brilliant";
+  if (o.standardStart && ply < 12 && loss < 3 && winBefore > 35 && winBefore < 65 && !o.mate) return "book";
+  if (isBest && secondGap >= 15 && winBefore > 10 && winBefore < 95) return "great";
+  if (isBest || loss < 1) return "best";
+  if (loss < 3) return "excellent";
+  return "good";
+}
+
+export async function analyzeGame(game: GameRecord, engine: Engine, opt: AnalyzeOptions): Promise<AnalysisOutput> {
   const chess = new Chess();
   chess.loadPgn(game.pgn);
   const history = chess.history({ verbose: true });
-  if (history.length < 6) return [];
-  const fens = [history[0].before, ...history.map((m) => m.after)];
+  const fens = history.length ? [history[0].before, ...history.map((m) => m.after)] : [chess.fen()];
   const me = game.userColor;
   const evals = new Map<number, PosEval>();
 
@@ -81,31 +123,61 @@ export async function analyzeGame(game: GameRecord, engine: Engine, opt: Analyze
     let ev = evals.get(i);
     if (!ev) {
       const turn = fens[i].split(" ")[1];
-      ev = await evaluate(engine, fens[i], opt.depth, turn === me ? 3 : 1);
+      ev = await evaluate(engine, fens[i], opt.depth, turn === me ? 3 : 2);
       evals.set(i, ev);
     }
     return ev;
   };
 
   const puzzles: Puzzle[] = [];
+  const moves: ReviewMove[] = [];
+  const accSum = { w: 0, b: 0 };
+  const accN = { w: 0, b: 0 };
+  const ev0 = await getEval(0);
+  const e0 = toWhite(scoreFor(ev0, fens[0], "w"), "w");
+
   for (let i = 0; i < history.length; i++) {
     const move = history[i];
-    if (move.color !== me) continue;
+    const mover = move.color;
     if (opt.shouldStop?.()) throw new StoppedError();
     opt.onMove?.(i, history.length);
 
     const evBefore = await getEval(i);
     const evAfter = await getEval(i + 1);
     const best = evBefore.lines[0];
-    if (!best || best.pv.length === 0) continue;
     const played = uci(move);
-    if (played === best.pv[0]) continue;
-
-    const before = scoreFor(evBefore, fens[i], me);
-    const after = scoreFor(evAfter, fens[i + 1], me);
+    const before = scoreFor(evBefore, fens[i], mover);
+    const after = scoreFor(evAfter, fens[i + 1], mover);
     const bestWin = winPct(before);
     const afterWin = winPct(after);
-    const loss = bestWin - afterWin;
+    const isBest = !!best && played === best.pv[0];
+    const loss = isBest ? 0 : Math.max(0, bestWin - afterWin);
+    const second = evBefore.lines[1];
+    const secondGap = second ? bestWin - winPct(second.score) : 0;
+    const legalCount = new Chess(fens[i]).moves().length;
+    const sac = sacrificedPiece(fens[i + 1], move);
+    const c = classify({
+      ply: i, legalCount, isBest, loss, winBefore: bestWin, winAfter: afterWin, secondGap, sac,
+      standardStart: fens[0].startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w"),
+      mate: move.san.includes("#"),
+      lostMate: before.mate !== undefined && before.mate > 0 && before.mate <= 3 && !(after.mate !== undefined && after.mate > 0),
+    });
+
+    accSum[mover] += moveAccuracy(loss);
+    accN[mover]++;
+    const rm: ReviewMove = { u: played, s: move.san, c, e: toWhite(scoreFor(evAfter, fens[i + 1], "w"), "w"), l: Math.round(loss) };
+    if (best && !isBest) {
+      rm.b = best.pv[0];
+      rm.bs = sanOf(fens[i], best.pv[0]);
+    }
+    if (["inaccuracy", "mistake", "miss", "blunder"].includes(c)) {
+      rm.bl = best?.pv.slice(0, 6);
+      rm.r = evAfter.lines[0]?.pv.slice(0, 6);
+    }
+    if (c === "brilliant") rm.sac = sac;
+    moves.push(rm);
+
+    if (mover !== me || history.length < 6 || !best || best.pv.length === 0 || isBest) continue;
 
     let severity: Severity | null = null;
     if (loss >= 30) severity = "blunder";
@@ -158,5 +230,9 @@ export async function analyzeGame(game: GameRecord, engine: Engine, opt: Analyze
       srs: newSRS(),
     });
   }
-  return puzzles;
+  const acc = {
+    w: accN.w ? Math.round((accSum.w / accN.w) * 10) / 10 : 0,
+    b: accN.b ? Math.round((accSum.b / accN.b) * 10) / 10 : 0,
+  };
+  return { puzzles, review: { v: 1, e0, moves, acc } };
 }

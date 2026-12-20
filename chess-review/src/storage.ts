@@ -16,6 +16,7 @@ export interface Settings {
   gamesToSync: number;
   autoSync: boolean;
   boardTheme: "green" | "brown" | "blue";
+  narration: "all" | "errors" | "off"; // narração na revisão de partidas
 }
 
 export interface GameRecord {
@@ -32,6 +33,7 @@ export interface GameRecord {
   result: "win" | "loss" | "draw";
   status: "pending" | "analyzed" | "error";
   puzzleCount: number;
+  accuracy?: { w: number; b: number };
 }
 
 export interface SRS {
@@ -82,6 +84,31 @@ export interface Puzzle {
   srs: SRS;
 }
 
+export type MoveClass =
+  | "brilliant" | "great" | "best" | "excellent" | "good" | "book" | "forced"
+  | "inaccuracy" | "mistake" | "miss" | "blunder";
+
+/** Um lance analisado (chaves curtas para economizar espaço). */
+export interface ReviewMove {
+  u: string; // UCI jogado
+  s: string; // SAN jogado
+  c: MoveClass;
+  e: Score; // avaliação depois do lance (ponto de vista das brancas)
+  l: number; // perda em % de vitória de quem jogou
+  b?: string; // melhor lance (UCI) na posição anterior
+  bs?: string; // melhor lance (SAN)
+  bl?: string[]; // linha do melhor lance (só para imprecisões/erros)
+  r?: string[]; // refutação: melhor resposta do adversário depois do lance
+  sac?: string; // peça sacrificada (lances brilhantes)
+}
+
+export interface GameReview {
+  v: 1;
+  e0: Score;
+  moves: ReviewMove[];
+  acc: { w: number; b: number };
+}
+
 export interface Stats {
   streak: number;
   bestStreak: number;
@@ -112,6 +139,7 @@ const defaultSettings: Settings = {
   gamesToSync: 25,
   autoSync: true,
   boardTheme: "green",
+  narration: "all",
 };
 
 function read<T>(key: string, fallback: T): T {
@@ -204,7 +232,20 @@ export function setLastSync(ts: number) {
   write(K.lastSync, ts);
 }
 
+const RV = "ri.rv.";
+export function getReview(gameId: string): GameReview | null {
+  return read<GameReview | null>(RV + gameId, null);
+}
+export function saveReview(gameId: string, r: GameReview) {
+  try {
+    localStorage.setItem(RV + gameId, JSON.stringify(r));
+  } catch {
+    /* sem espaço: a revisão pode ser refeita depois */
+  }
+}
+
 export function resetAll() {
   for (const k of [K.user, K.games, K.puzzles, K.stats, K.lastSync]) localStorage.removeItem(k);
+  for (const k of Object.keys(localStorage)) if (k.startsWith(RV)) localStorage.removeItem(k);
   puzzleCache = null;
 }

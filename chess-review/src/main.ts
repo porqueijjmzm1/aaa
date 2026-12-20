@@ -6,12 +6,13 @@ import {
 import { syncGames, onSync, syncState, analyzePending, stopAnalysis, isSyncing, pendingCount, type SyncState } from "./sync";
 import { checkUser, UserNotFoundError } from "./chesscom";
 import { Trainer } from "./trainer";
+import { ReviewView } from "./review";
 import { isDue, isNew, isMastered } from "./srs";
 import { unlockAudio, play } from "./sound";
 import { speak, voices, figurine } from "./coach";
 
 const app = document.getElementById("app")!;
-let trainer: Trainer | null = null;
+let trainer: Trainer | ReviewView | null = null;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -127,6 +128,7 @@ function homeView(v: HTMLElement) {
   const due = puzzles.filter((p) => isDue(p)).length;
   const fresh = puzzles.filter(isNew).length;
   const mastered = puzzles.filter(isMastered).length;
+  const lastGame = [...games].filter((g) => g.status === "analyzed").sort((a, b) => b.endTime - a.endTime)[0];
   v.innerHTML = `
     <section class="dash">
       <div class="dash-head">
@@ -134,7 +136,10 @@ function homeView(v: HTMLElement) {
           <h1>${settings().lang === "pt" ? "Olá" : "Hi"}, ${esc(user)} 👋</h1>
           <p class="muted">${games.filter((g) => g.status === "analyzed").length}/${games.length} ${t("navGames").toLowerCase()} · ${t("puzzlesFound", { n: puzzles.length })}</p>
         </div>
-        <a class="btn primary big" href="#/train">${puzzles.length ? t("continueTraining") : t("startTraining")} →</a>
+        <div class="row">
+          ${lastGame ? `<a class="btn big" href="#/review/${encodeURIComponent(lastGame.id)}">📋 ${t("reviewLast")}</a>` : ""}
+          <a class="btn primary big" href="#/train">${puzzles.length ? t("continueTraining") : t("startTraining")} →</a>
+        </div>
       </div>
       <div class="cards">
         <div class="card"><b>${due}</b><span>${t("dueNow")}</span></div>
@@ -240,7 +245,7 @@ function gamesView(v: HTMLElement) {
       <h1>${t("navGames")} <small>${games.length}</small></h1>
       ${pending && !isSyncing() ? `<button class="btn primary" id="resume">▶ ${t("analyzing", { i: 1, n: pending, m: 1 }).split("—")[0]}</button>` : ""}
       <table>
-        <thead><tr><th>${t("colDate")}</th><th>${t("colOpponent")}</th><th>${t("colTime")}</th><th>${t("colResult")}</th><th>${t("colErrors")}</th><th>${t("colStatus")}</th></tr></thead>
+        <thead><tr><th>${t("colDate")}</th><th>${t("colOpponent")}</th><th>${t("colTime")}</th><th>${t("colResult")}</th><th>${t("colErrors")}</th><th>${t("accuracy")}</th><th>${t("colStatus")}</th><th></th></tr></thead>
         <tbody>${games.map((g) => `
           <tr>
             <td><a href="${g.url}" target="_blank" rel="noopener">${new Date(g.endTime).toLocaleDateString(locale())}</a></td>
@@ -248,7 +253,9 @@ function gamesView(v: HTMLElement) {
             <td>${t(g.timeClass)}</td>
             <td><span class="res ${g.result}">${t(g.result)}</span></td>
             <td>${g.status === "analyzed" ? g.puzzleCount : "–"}</td>
+            <td>${g.accuracy ? `<b>${g.accuracy[g.userColor].toFixed(1)}%</b>` : "–"}</td>
             <td>${g.status === "analyzed" ? `✓ ${t("analyzed")}` : g.status === "pending" ? `⏳ ${t("pending")}` : "⚠"}</td>
+            <td><a class="btn small" href="#/review/${encodeURIComponent(g.id)}">📋 ${t("review")}</a></td>
           </tr>`).join("")}
         </tbody>
       </table>
@@ -343,6 +350,10 @@ function route() {
   switch (path) {
     case "train":
       trainer = new Trainer(v, arg ? decodeURIComponent(arg) : undefined);
+      trainer.mount();
+      break;
+    case "review":
+      trainer = new ReviewView(v, decodeURIComponent(arg ?? ""));
       trainer.mount();
       break;
     case "puzzles":

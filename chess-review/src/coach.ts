@@ -1,7 +1,7 @@
 // O treinador: gera os comentários (texto + fala) e cuida do text-to-speech.
 import { Chess, type Square } from "chess.js";
 import { lang, locale } from "./i18n";
-import { settings, type Puzzle } from "./storage";
+import { settings, type Puzzle, type MoveClass, type ReviewMove, type GameRecord, type GameReview } from "./storage";
 import { formatScore, winPct, negate } from "./engine";
 import { sanOf } from "./analyzer";
 
@@ -263,6 +263,104 @@ export const coach = {
   },
 };
 
+// ---------- revisão de partida ----------
+export const CLASS_INFO: Record<MoveClass, { pt: string; en: string; sym: string }> = {
+  brilliant: { pt: "Brilhante", en: "Brilliant", sym: "!!" },
+  great: { pt: "Ótimo", en: "Great", sym: "!" },
+  best: { pt: "Melhor", en: "Best", sym: "★" },
+  excellent: { pt: "Excelente", en: "Excellent", sym: "✓" },
+  good: { pt: "Bom", en: "Good", sym: "✓" },
+  book: { pt: "Teoria", en: "Book", sym: "≡" },
+  forced: { pt: "Forçado", en: "Forced", sym: "→" },
+  inaccuracy: { pt: "Imprecisão", en: "Inaccuracy", sym: "?!" },
+  mistake: { pt: "Erro", en: "Mistake", sym: "?" },
+  miss: { pt: "Vitória perdida", en: "Miss", sym: "✗" },
+  blunder: { pt: "Capivarada", en: "Blunder", sym: "??" },
+};
+export const CLASS_ORDER: MoveClass[] = ["brilliant", "great", "best", "excellent", "good", "book", "forced", "inaccuracy", "mistake", "miss", "blunder"];
+export const isBad = (c: MoveClass) => c === "inaccuracy" || c === "mistake" || c === "miss" || c === "blunder";
+export const className = (c: MoveClass) => (lang() === "pt" ? CLASS_INFO[c].pt : CLASS_INFO[c].en);
+
+function moverScore(m: ReviewMove, color: "w" | "b") {
+  return color === "w" ? m.e : negate(m.e);
+}
+
+export const reviewCoach = {
+  intro(g: GameRecord, r: GameReview): Msg {
+    const me = g.userColor;
+    const mine = r.moves.filter((_, i) => (i % 2 === 0 ? "w" : "b") === me);
+    const n = (c: MoveClass) => mine.filter((m) => m.c === c).length;
+    const acc = r.acc[me];
+    const res = g.result === "win" ? L("vitória", "win") : g.result === "loss" ? L("derrota", "loss") : L("empate", "draw");
+    const parts: string[] = [];
+    if (n("brilliant")) parts.push(L(`${n("brilliant")} ${n("brilliant") > 1 ? "lances brilhantes" : "lance brilhante"}`, `${n("brilliant")} brilliant`));
+    if (n("blunder")) parts.push(L(`${n("blunder")} ${n("blunder") > 1 ? "capivaradas" : "capivarada"}`, `${n("blunder")} blunder${n("blunder") > 1 ? "s" : ""}`));
+    if (n("mistake")) parts.push(L(`${n("mistake")} ${n("mistake") > 1 ? "erros" : "erro"}`, `${n("mistake")} mistake${n("mistake") > 1 ? "s" : ""}`));
+    if (n("miss")) parts.push(L(`${n("miss")} ${n("miss") > 1 ? "vitórias perdidas" : "vitória perdida"}`, `${n("miss")} missed win${n("miss") > 1 ? "s" : ""}`));
+    if (n("inaccuracy")) parts.push(L(`${n("inaccuracy")} ${n("inaccuracy") > 1 ? "imprecisões" : "imprecisão"}`, `${n("inaccuracy")} inaccurac${n("inaccuracy") > 1 ? "ies" : "y"}`));
+    const list = parts.length ? parts.join(", ") : L("nenhum erro sério", "no serious mistakes");
+    const verdict = acc >= 90 ? L("Partida excelente!", "Excellent game!") : acc >= 75 ? L("Boa partida.", "Good game.") : acc >= 60 ? L("Deu para aprender bastante aqui.", "Lots to learn here.") : L("Partida difícil, vamos ver onde melhorar.", "A tough one, let's see where to improve.");
+    return L(
+      `Revisão da partida contra ${g.opponent}: ${res}. Sua precisão foi de ${Math.round(acc)} por cento, com ${list}. ${verdict} Use as setas para avançar.`,
+      `Game review against ${g.opponent}: ${res}. Your accuracy was ${Math.round(acc)} percent, with ${list}. ${verdict} Use the arrows to step through.`,
+    );
+  },
+
+  move(m: ReviewMove, fenBefore: string, ply: number, isUser: boolean, opponent: string): Msg {
+    const color = ply % 2 === 0 ? "w" : "b";
+    const who = isUser ? "" : L(`${opponent}: `, `${opponent}: `);
+    const san = `[[${m.s}]]`;
+    const sc = moverScore(m, color);
+    const mateNow = sc.mate !== undefined && sc.mate > 0;
+    const mateTxt = mateNow ? L(` Agora há mate em ${sc.mate}.`, ` Now there's mate in ${sc.mate}.`) : "";
+    if (m.s.includes("#")) return who + L(`${san}, xeque-mate!`, `${san}, checkmate!`);
+    switch (m.c) {
+      case "brilliant":
+        return who + L(`Brilhante! ${san} sacrifica ${pieceName(m.sac ?? "n", "def")} e o adversário não pode aproveitar.`, `Brilliant! ${san} sacrifices ${pieceName(m.sac ?? "n", "def")} and it can't be exploited.`) + mateTxt;
+      case "great":
+        return who + L(`Ótimo lance! ${san} era o único lance que segurava a posição.`, `Great move! ${san} was the only move that held.`) + mateTxt;
+      case "best":
+        return who + pick(L([`${san}, o melhor lance.`, `${san}. Precisão de motor.`, `${san} é exatamente o que o Stockfish jogaria.`], [`${san}, the best move.`, `${san}. Engine-level precision.`, `${san} is exactly the engine's choice.`])) + mateTxt;
+      case "excellent":
+        return who + L(`${san}, excelente.`, `${san}, excellent.`) + mateTxt;
+      case "good":
+        return who + L(`${san} é bom, mas [[${m.bs}]] era um pouco melhor.`, `${san} is good, but [[${m.bs}]] was slightly better.`);
+      case "book":
+        return who + L(`${san}, lance de teoria.`, `${san}, a book move.`);
+      case "forced":
+        return who + L(`${san}, lance forçado.`, `${san}, forced.`);
+    }
+    // imprecisão, erro, vitória perdida, capivarada
+    const label = { inaccuracy: L("uma imprecisão", "an inaccuracy"), mistake: L("um erro", "a mistake"), miss: L("uma vitória perdida", "a missed win"), blunder: L("uma capivarada", "a blunder") }[m.c as "inaccuracy"];
+    let head = isUser ? L(`${san} é ${label}.`, `${san} is ${label}.`) : L(`${opponent} errou: ${san} é ${label}.`, `${opponent} slipped: ${san} is ${label}.`);
+    if (m.bs && m.bl?.length) {
+      const prevMate = undefined;
+      const bf = lineFacts(fenBefore, m.bl, prevMate);
+      let why = "";
+      if (bf.fork.length >= 2) why = L(", com um garfo", ", with a fork");
+      else if (bf.gain >= 1) why = L(`, ganhando ${materialDesc(bf.gain, bf.biggest)}`, `, winning ${materialDesc(bf.gain, bf.biggest)}`);
+      else if (bf.check) why = L(", com xeque", ", with check");
+      head += L(` O melhor era [[${m.bs}]]${why}.`, ` Best was [[${m.bs}]]${why}.`);
+    }
+    if (m.r?.length) {
+      const after = new Chess(fenBefore);
+      try {
+        after.move({ from: m.u.slice(0, 2), to: m.u.slice(2, 4), promotion: m.u[4] });
+        const fenAfter = after.fen();
+        const refSan = sanOf(fenAfter, m.r[0]);
+        const oppSc = negate(sc);
+        const f = lineFacts(fenAfter, m.r, oppSc.mate !== undefined && oppSc.mate > 0 ? oppSc.mate : undefined);
+        if (f.mateIn) head += L(` Agora [[${refSan}]] leva a mate em ${f.mateIn}.`, ` Now [[${refSan}]] leads to mate in ${f.mateIn}.`);
+        else if (f.gain >= 1) head += L(` A resposta [[${refSan}]] ganha ${materialDesc(f.gain, f.biggest)}.`, ` The reply [[${refSan}]] wins ${materialDesc(f.gain, f.biggest)}.`);
+        else if (m.c === "miss") head += L(" A vantagem decisiva escapou.", " The decisive advantage slipped away.");
+      } catch {
+        /* ignora */
+      }
+    }
+    return head;
+  },
+};
+
 // ---------- text-to-speech ----------
 export function voices(): SpeechSynthesisVoice[] {
   if (!("speechSynthesis" in window)) return [];
@@ -281,10 +379,24 @@ function pickVoice(): SpeechSynthesisVoice | undefined {
   return list.find((v) => /natural|online|google|neural|luciana|francisca|thalita/i.test(v.name)) ?? list[0];
 }
 
-export function speak(msg: Msg, force = false) {
-  if ((!settings().voice && !force) || !("speechSynthesis" in window)) return;
+export function speak(msg: Msg, force = false, onEnd?: () => void) {
+  if ((!settings().voice && !force) || !("speechSynthesis" in window)) {
+    onEnd?.();
+    return;
+  }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(msgToSpeech(msg));
+  if (onEnd) {
+    let called = false;
+    const done = () => {
+      if (!called) {
+        called = true;
+        onEnd();
+      }
+    };
+    u.onend = done;
+    u.onerror = done;
+  }
   const v = pickVoice();
   if (v) u.voice = v;
   u.lang = v?.lang ?? locale();

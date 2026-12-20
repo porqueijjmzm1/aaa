@@ -29,10 +29,11 @@ export class Board {
   chess: Chess;
   private handler: MoveHandler | null = null;
 
-  constructor(el: HTMLElement, fen?: string) {
+  constructor(el: HTMLElement, fen?: string, orientation: "w" | "b" = "w") {
     this.chess = new Chess(fen);
     this.cb = new Chessboard(el, {
       position: this.chess.fen(),
+      orientation,
       assetsUrl: new URL("cm-chessboard/", document.baseURI).href,
       style: {
         cssClass: THEMES[settings().boardTheme] ?? "green",

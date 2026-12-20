@@ -10,7 +10,7 @@ import { play } from "./sound";
 import { sanOf } from "./analyzer";
 import { onSync, syncState } from "./sync";
 
-const COACH_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#2f6f4f"/><path d="M24 50h16l-2-6c4-2 6-6 5-10l-5-8 3-4-4-4h-10l-4 4 3 4-5 8c-1 4 1 8 5 10z" fill="#f4efe6"/><circle cx="32" cy="14" r="4" fill="#f4efe6"/><rect x="20" y="49" width="24" height="5" rx="2" fill="#f4efe6"/></svg>`;
+export const COACH_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#2f6f4f"/><path d="M24 50h16l-2-6c4-2 6-6 5-10l-5-8 3-4-4-4h-10l-4 4 3 4-5 8c-1 4 1 8 5 10z" fill="#f4efe6"/><circle cx="32" cy="14" r="4" fill="#f4efe6"/><rect x="20" y="49" width="24" height="5" rx="2" fill="#f4efe6"/></svg>`;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -196,6 +196,7 @@ export class Trainer {
       <span class="badge ${p.severity}">${sevLabel}${p.severity === "blunder" ? " ??" : p.severity === "mistake" ? " ?" : " ?!"}</span>
       <span>${t("vs")} <b>${p.opponent}</b> (${p.opponentRating})</span>
       <span>${t(p.timeClass)} · ${date} · ${t("move")} ${p.moveNumber}</span>
+      <a href="#/review/${encodeURIComponent(p.gameId)}">📋 ${t("reviewGame")}</a>
       <a href="${p.gameUrl}" target="_blank" rel="noopener">${t("viewGame")} ↗</a>`;
   }
 
