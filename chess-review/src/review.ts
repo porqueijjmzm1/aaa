@@ -138,17 +138,19 @@ export class ReviewView {
             </select>
             <span id="actions"></span>
           </div>
-          <div class="graph" id="graph"></div>
-          <div class="summary">${this.summaryHtml()}</div>
-          <div class="moves" id="moves">${this.movesHtml()}</div>
-          <div class="meta"><a href="${g.url}" target="_blank" rel="noopener">${t("viewGame")} ↗</a></div>
+          <div class="rv-scroll">
+            <div class="graph" id="graph"></div>
+            <div class="summary">${this.summaryHtml()}</div>
+            <div class="moves" id="moves">${this.movesHtml()}</div>
+            <div class="meta"><a href="${g.url}" target="_blank" rel="noopener">${t("viewGame")} ↗</a></div>
+          </div>
           <div class="navbar">
             <button class="btn ghost" id="first" title="Home">⏮</button>
             <button class="btn ghost" id="prev" title="←">◀</button>
             <button class="btn ghost" id="auto">▶ ${t("autoPlay")}</button>
             <button class="btn ghost" id="next" title="→">▶</button>
             <button class="btn ghost" id="last" title="End">⏭</button>
-            <button class="btn" id="nextErr">⚡ ${t("nextMistake")}</button>
+            <button class="btn" id="nextErr" title="${t("nextMistake")}">⚡ <span class="lbl">${t("nextMistake")}</span></button>
           </div>
         </aside>
       </section>`;

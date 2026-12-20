@@ -206,6 +206,8 @@ export function explainMove(fenBefore: string, uci: string, o: ExplainOpts): str
       else parts.push(L(`Reforça a estrutura de peões.`, `Shores up the pawn structure.`));
     } else if (isPassed(c, to, me) && !opening) parts.push(L(`Avança o peão passado: ninguém pode pará-lo com peões.`, `Pushes the passed pawn: no enemy pawn can stop it.`));
     else if (["a", "h"].includes(to[0]) && opening) parts.push(L(`Lance de flanco; não ajuda no desenvolvimento.`, `A flank move that doesn't help development.`));
+  } else if (mv.piece === "k" && before.isCheck()) {
+    parts.push(L(`Tira o rei do xeque.`, `Gets the king out of check.`));
   } else if (mv.piece === "k") {
     const rights = fenBefore.split(" ")[2];
     const had = me === "w" ? /[KQ]/.test(rights) : /[kq]/.test(rights);
@@ -219,6 +221,7 @@ export function explainMove(fenBefore: string, uci: string, o: ExplainOpts): str
   }
 
   // --- fugiu de um ataque? ---
+  if (!parts.length && before.isCheck()) parts.push(mv.captured ? L(`Captura a peça que dava xeque.`, `Takes the checking piece.`) : L(`Bloqueia o xeque.`, `Blocks the check.`));
   const escaped = !mv.captured && isHanging(before, from, me) && !isHanging(c, to, me);
   if (escaped && !parts.length) parts.push(L(`Tira ${the(mv.piece)} do ataque.`, `Gets ${the(mv.piece)} out of danger.`));
 

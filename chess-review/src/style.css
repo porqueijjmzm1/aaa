@@ -404,3 +404,21 @@ html, body { overflow-x: clip; }
 .opening-name .ci { width: 18px; height: 18px; flex: none; }
 .opening-name span { color: #dcdcdc; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opening-name small { margin-left: auto; opacity: .7; }
+/* painel da revisão: cabeçalho e treinador fixos, meio rola, navegação sempre visível */
+.panel > .rv-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 0 8px; padding: 0 14px; }
+.rv-scroll > * { margin-bottom: 12px; min-width: 0; }
+.rv-scroll .moves { max-height: none; min-height: 0; }
+.panel > .navbar { flex: none; margin-bottom: 14px; }
+.panel > .coach, .panel > .coach-head, .panel > .opening-name, .panel > .narr { flex: none; }
+@media (max-width: 980px) { .panel > .rv-scroll { overflow: visible; } .rv-scroll .moves { max-height: 220px; } }
+@media (max-width: 980px) {
+  .panel > .navbar { position: sticky; bottom: 0; z-index: 5; background: var(--panel); padding: 8px 0 10px; margin-bottom: 0; box-shadow: 0 -8px 16px rgba(0,0,0,.25); }
+  .panel { overflow: visible; }
+}
+@media (max-width: 760px) { .panel > .navbar { bottom: var(--tabbar-h, 64px); } }
+@media (max-width: 760px) {
+  .panel > .navbar { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 6px 0 8px; }
+  .panel > .navbar .btn { padding: 9px 2px; font-size: .9rem; white-space: nowrap; }
+  .panel > .navbar #nextErr { grid-column: auto; }
+  .panel > .navbar #nextErr .lbl { display: none; }
+}
