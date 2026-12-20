@@ -7,10 +7,11 @@ import { t, locale } from "./i18n";
 import { getPuzzles, updatePuzzle, getStats, saveStats, getUser, type Puzzle } from "./storage";
 import { pickNext, review, isDue, isNew, type Result } from "./srs";
 import { play } from "./sound";
+import { coachAvatar, setMood } from "./avatar";
 import { sanOf } from "./analyzer";
 import { onSync, syncState } from "./sync";
 
-export const COACH_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#2f6f4f"/><path d="M24 50h16l-2-6c4-2 6-6 5-10l-5-8 3-4-4-4h-10l-4 4 3 4-5 8c-1 4 1 8 5 10z" fill="#f4efe6"/><circle cx="32" cy="14" r="4" fill="#f4efe6"/><rect x="20" y="49" width="24" height="5" rx="2" fill="#f4efe6"/></svg>`;
+export const COACH_SVG = ""; // (substituído pelo avatar animado)
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,8 +46,9 @@ export class Trainer {
           <div class="player bottom"><span class="dot"></span><span id="pBottom"></span></div>
         </div>
         <aside class="panel">
+          <div class="coach-head"><span class="title">${t("navTrain")} · ∞</span><span class="muted">${t("coachName")}</span></div>
           <div class="coach">
-            <div class="avatar">${COACH_SVG}</div>
+            <div class="avatar">${coachAvatar()}</div>
             <div class="bubble"><p id="bubble"></p></div>
             <button class="icon-btn" id="speakBtn" title="🔊" aria-label="Ouvir">🔊</button>
           </div>
@@ -97,6 +99,7 @@ export class Trainer {
     const b = this.$("#bubble");
     b.innerHTML = msgToHtml(msg);
     b.parentElement!.className = `bubble ${tone}`;
+    setMood(tone === "good" ? "happy" : tone === "bad" ? "sad" : "neutral");
     speak(msg);
   }
 

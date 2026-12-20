@@ -1,9 +1,10 @@
 // O treinador: gera os comentários (texto + fala) e cuida do text-to-speech.
 import { Chess, type Square } from "chess.js";
-import { lang, locale } from "./i18n";
+import { lang } from "./i18n";
 import { settings, type Puzzle, type MoveClass, type ReviewMove, type GameRecord, type GameReview } from "./storage";
 import { formatScore, winPct, negate } from "./engine";
 import { sanOf } from "./analyzer";
+import { speakText, stopVoice } from "./voice";
 
 // ---------- notação ----------
 const FIG: Record<string, string> = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘" };
@@ -367,44 +368,15 @@ export function voices(): SpeechSynthesisVoice[] {
   return speechSynthesis.getVoices();
 }
 
-function pickVoice(): SpeechSynthesisVoice | undefined {
-  const all = voices();
-  const chosen = all.find((v) => v.voiceURI === settings().voiceURI);
-  if (chosen && chosen.lang.toLowerCase().startsWith(lang())) return chosen;
-  const loc = locale().toLowerCase();
-  const byLang = all.filter((v) => v.lang.toLowerCase().replace("_", "-") === loc);
-  const loose = all.filter((v) => v.lang.toLowerCase().startsWith(lang()));
-  const list = byLang.length ? byLang : loose;
-  // vozes "naturais"/online costumam soar melhor
-  return list.find((v) => /natural|online|google|neural|luciana|francisca|thalita/i.test(v.name)) ?? list[0];
-}
-
+/** Fala a mensagem do treinador (voz neural ou do sistema). `onEnd` é chamado ao terminar. */
 export function speak(msg: Msg, force = false, onEnd?: () => void) {
-  if ((!settings().voice && !force) || !("speechSynthesis" in window)) {
+  if (!settings().voice && !force) {
     onEnd?.();
     return;
   }
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(msgToSpeech(msg));
-  if (onEnd) {
-    let called = false;
-    const done = () => {
-      if (!called) {
-        called = true;
-        onEnd();
-      }
-    };
-    u.onend = done;
-    u.onerror = done;
-  }
-  const v = pickVoice();
-  if (v) u.voice = v;
-  u.lang = v?.lang ?? locale();
-  u.rate = settings().voiceRate;
-  speechSynthesis.speak(u);
+  void speakText(msgToSpeech(msg)).then(() => onEnd?.());
 }
 
 export function stopSpeaking() {
-  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  stopVoice();
 }
-

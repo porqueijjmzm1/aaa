@@ -5,6 +5,7 @@ export type Lang = "pt" | "en";
 const pt = {
   appName: "Revisão Infinita",
   tagline: "Suas partidas do Chess.com viram puzzles. Revise seus erros até nunca mais repeti-los.",
+  navHome: "Início",
   navTrain: "Treinar",
   navPuzzles: "Meus erros",
   navGames: "Partidas",
@@ -121,12 +122,21 @@ const pt = {
   narrOff: "Desligada",
   accuracy: "Precisão",
   trainThis: "Treinar este erro",
+  voiceDownloading: "Baixando voz do treinador… {p}%",
+  voiceEngine: "Tipo de voz",
+  voiceNeural: "Natural (neural, ~60 MB uma vez)",
+  voiceSystem: "Voz do sistema (leve)",
+  voiceReady: "Voz natural pronta",
+  voiceError: "Não foi possível carregar a voz natural; usando a do sistema.",
+  coachName: "Treinador Léo",
+  heroCta: "Analisar minhas partidas",
   footer: "Projeto independente, sem vínculo com o Chess.com. Dados via API pública do Chess.com. Análise: Stockfish (GPLv3).",
 };
 
 const en: typeof pt = {
   appName: "Infinite Review",
   tagline: "Your Chess.com games become puzzles. Review your mistakes until you never repeat them.",
+  navHome: "Home",
   navTrain: "Train",
   navPuzzles: "My mistakes",
   navGames: "Games",
@@ -240,6 +250,14 @@ const en: typeof pt = {
   narrOff: "Off",
   accuracy: "Accuracy",
   trainThis: "Train this mistake",
+  voiceDownloading: "Downloading coach voice… {p}%",
+  voiceEngine: "Voice type",
+  voiceNeural: "Natural (neural, ~60 MB once)",
+  voiceSystem: "System voice (light)",
+  voiceReady: "Natural voice ready",
+  voiceError: "Couldn't load the natural voice; using the system one.",
+  coachName: "Coach Leo",
+  heroCta: "Analyze my games",
   footer: "Independent project, not affiliated with Chess.com. Data from the Chess.com public API. Analysis: Stockfish (GPLv3).",
 };
 

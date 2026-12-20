@@ -17,6 +17,7 @@ export interface Settings {
   autoSync: boolean;
   boardTheme: "green" | "brown" | "blue";
   narration: "all" | "errors" | "off"; // narração na revisão de partidas
+  voiceEngine: "neural" | "system"; // voz neural (natural) ou do sistema
 }
 
 export interface GameRecord {
@@ -140,6 +141,7 @@ const defaultSettings: Settings = {
   autoSync: true,
   boardTheme: "green",
   narration: "all",
+  voiceEngine: "neural",
 };
 
 function read<T>(key: string, fallback: T): T {

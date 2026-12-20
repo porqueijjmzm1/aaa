@@ -4,6 +4,10 @@ import { settings } from "./storage";
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
 
+export function audioContext(): AudioContext {
+  return ac();
+}
+
 function ac(): AudioContext {
   if (!ctx) {
     ctx = new AudioContext();

@@ -6,7 +6,7 @@ import { winPct, formatScore } from "./engine";
 import { t, locale } from "./i18n";
 import { getGames, getReview, getPuzzles, getUser, settings, saveSettings, type GameRecord, type GameReview, type MoveClass, type Score } from "./storage";
 import { analyzeNow } from "./sync";
-import { COACH_SVG } from "./trainer";
+import { coachAvatar, setMood } from "./avatar";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -100,18 +100,12 @@ export class ReviewView {
             <div class="board-wrap" id="bw"><div id="board"></div><div class="cls-badge hidden" id="badge"></div></div>
           </div>
           <div class="player bottom"><span class="dot ${me}"></span><span>${esc(user)} (${g.userRating})</span><span class="acc">${r.acc[me].toFixed(1)}%</span></div>
-          <div class="navbar">
-            <button class="btn ghost" id="first" title="Home">⏮</button>
-            <button class="btn ghost" id="prev" title="←">◀</button>
-            <button class="btn ghost" id="auto">▶ ${t("autoPlay")}</button>
-            <button class="btn ghost" id="next" title="→">▶</button>
-            <button class="btn ghost" id="last" title="End">⏭</button>
-            <button class="btn" id="nextErr">⚡ ${t("nextMistake")}</button>
-          </div>
+
         </div>
         <aside class="panel">
+          <div class="coach-head"><span class="title">${t("gameReview")}</span><span class="muted">${t("coachName")}</span></div>
           <div class="coach">
-            <div class="avatar">${COACH_SVG}</div>
+            <div class="avatar">${coachAvatar()}</div>
             <div class="bubble"><p id="bubble"></p></div>
             <button class="icon-btn" id="speakBtn" aria-label="Ouvir">🔊</button>
           </div>
@@ -128,6 +122,14 @@ export class ReviewView {
           <div class="summary">${this.summaryHtml()}</div>
           <div class="moves" id="moves">${this.movesHtml()}</div>
           <div class="meta"><a href="${g.url}" target="_blank" rel="noopener">${t("viewGame")} ↗</a></div>
+          <div class="navbar">
+            <button class="btn ghost" id="first" title="Home">⏮</button>
+            <button class="btn ghost" id="prev" title="←">◀</button>
+            <button class="btn ghost" id="auto">▶ ${t("autoPlay")}</button>
+            <button class="btn ghost" id="next" title="→">▶</button>
+            <button class="btn ghost" id="last" title="End">⏭</button>
+            <button class="btn" id="nextErr">⚡ ${t("nextMistake")}</button>
+          </div>
         </aside>
       </section>`;
 
@@ -352,6 +354,15 @@ export class ReviewView {
     if (p === 0) this.$("#bubble").parentElement!.className = "bubble";
     this.lastMsg = msg;
     this.$("#bubble").innerHTML = msgToHtml(msg);
+    if (p === 0) setMood("neutral");
+    else {
+      const c = this.review.moves[p - 1].c;
+      const mine = ((p - 1) % 2 === 0 ? "w" : "b") === this.game.userColor;
+      if (c === "brilliant" || c === "great") setMood("wow");
+      else if (isBad(c)) setMood(mine ? "sad" : "happy");
+      else if (c === "best" || c === "excellent") setMood("happy");
+      else setMood("neutral");
+    }
 
     const mode = settings().narration;
     const shouldSpeak = settings().voice && (mode === "all" || (mode === "errors" && (notable || p === 0)));

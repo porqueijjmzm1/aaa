@@ -13,6 +13,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@diffusionstudio/vits-web": "^1.0.3",
     "chess.js": "^1.4.0",
     "cm-chessboard": "^8.15.8",
     "stockfish": "18.0.8"

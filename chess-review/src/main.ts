@@ -10,6 +10,8 @@ import { ReviewView } from "./review";
 import { isDue, isNew, isMastered } from "./srs";
 import { unlockAudio, play } from "./sound";
 import { speak, voices, figurine } from "./coach";
+import { onVoiceStatus, prepareNeural } from "./voice";
+import { coachAvatar } from "./avatar";
 
 const app = document.getElementById("app")!;
 let trainer: Trainer | ReviewView | null = null;
@@ -17,33 +19,53 @@ let trainer: Trainer | ReviewView | null = null;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 // ---------- layout ----------
+const ICON = {
+  home: `<svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`,
+  train: `<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 4a6 6 0 1 1-6 6 6 6 0 0 1 6-6zm0 3a3 3 0 1 0 3 3 3 3 0 0 0-3-3z"/></svg>`,
+  puzzles: `<svg viewBox="0 0 24 24"><path d="M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3z"/></svg>`,
+  games: `<svg viewBox="0 0 24 24"><path d="M9 2h6v3h-2v2.1a5 5 0 0 1 3.6 7.4L18 19H6l1.4-4.5A5 5 0 0 1 11 7.1V5H9zM5 20h14v2H5z"/></svg>`,
+  settings: `<svg viewBox="0 0 24 24"><path d="M19.4 13a7.8 7.8 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.7 7.7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.7 7.7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.8 7.8 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.7 7.7 0 0 0 1.7 1L11 21h4l.4-2.9a7.7 7.7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 16.5 12 3.5 3.5 0 0 1 13 15.5z"/></svg>`,
+};
+
 function shell() {
   const user = getUser();
   document.documentElement.lang = locale();
-  document.title = `${t("appName")} — Chess.com`;
+  document.title = t("appName");
+  const item = (r: string, href: string, icon: string, label: string) => `<a href="${href}" data-r="${r}">${icon}<span>${label}</span></a>`;
   app.innerHTML = `
-    <header class="top">
-      <a class="logo" href="#/"><span class="logo-mark">∞</span> ${t("appName")}</a>
+    <aside class="side">
+      <a class="logo" href="#/"><span class="logo-mark">♞</span><span class="logo-text">${t("appName")}</span></a>
       <nav>
-        <a href="#/train" data-r="train">${t("navTrain")}</a>
-        <a href="#/puzzles" data-r="puzzles">${t("navPuzzles")}</a>
-        <a href="#/games" data-r="games">${t("navGames")}</a>
-        <a href="#/settings" data-r="settings">${t("navSettings")}</a>
+        ${item("", "#/", ICON.home, t("navHome"))}
+        ${item("train", "#/train", ICON.train, t("navTrain"))}
+        ${item("puzzles", "#/puzzles", ICON.puzzles, t("navPuzzles"))}
+        ${item("games", "#/games", ICON.games, t("navGames"))}
+        ${item("settings", "#/settings", ICON.settings, t("navSettings"))}
       </nav>
-      <div class="right">
-        <button class="lang" id="langBtn" title="${t("language")}">${settings().lang === "pt" ? "🇧🇷 PT" : "🇺🇸 EN"}</button>
-        ${user ? `<span class="user-chip">♟ ${esc(user)}</span>` : ""}
+      <div class="side-foot">
+        <div class="voice-chip hidden" id="voiceChip"></div>
+        ${user ? `<span class="user-chip"><span class="ua">${esc(user[0]?.toUpperCase() ?? "?")}</span>${esc(user)}</span>` : ""}
+        <button class="lang" id="langBtn" title="${t("language")}">${settings().lang === "pt" ? "🇧🇷 Português" : "🇺🇸 English"}</button>
       </div>
-    </header>
-    <div class="sync-bar hidden" id="syncBar"><div class="fill"></div><span></span></div>
-    <main id="view"></main>
-    <footer>${t("footer")}</footer>`;
+    </aside>
+    <div class="content">
+      <div class="sync-bar hidden" id="syncBar"><div class="fill"></div><span></span></div>
+      <main id="view"></main>
+      <footer>${t("footer")}</footer>
+    </div>`;
   document.getElementById("langBtn")!.onclick = () => {
     saveSettings({ lang: settings().lang === "pt" ? "en" : "pt" });
     route();
   };
   renderSyncBar(syncState());
 }
+
+onVoiceStatus(({ status, progress }) => {
+  const chip = document.getElementById("voiceChip");
+  if (!chip) return;
+  chip.classList.toggle("hidden", status !== "loading");
+  chip.innerHTML = `<span class="spinner"></span> ${t("voiceDownloading", { p: Math.round(progress * 100) })}`;
+});
 
 function renderSyncBar(s: SyncState) {
   const bar = document.getElementById("syncBar");
@@ -87,6 +109,10 @@ function homeView(v: HTMLElement) {
             </div>
             <p class="error" id="err"></p>
           </form>
+        </div>
+        <div class="hero-coach">
+          <div class="hero-avatar">${coachAvatar("big")}</div>
+          <div class="bubble"><p>${settings().lang === "pt" ? "E aí! Eu sou o Léo, seu treinador. Me diz seu usuário do Chess.com que eu vou analisar suas partidas e transformar cada erro em treino!" : "Hey! I'm Leo, your coach. Tell me your Chess.com username and I'll turn every mistake into training!"}</p></div>
         </div>
         <ol class="how">
           <h3>${t("howTitle")}</h3>
@@ -132,9 +158,12 @@ function homeView(v: HTMLElement) {
   v.innerHTML = `
     <section class="dash">
       <div class="dash-head">
-        <div>
-          <h1>${settings().lang === "pt" ? "Olá" : "Hi"}, ${esc(user)} 👋</h1>
+        <div class="dash-hello">
+          <div class="avatar">${coachAvatar()}</div>
+          <div>
+          <h1>${settings().lang === "pt" ? "E aí" : "Hey"}, ${esc(user)}!</h1>
           <p class="muted">${games.filter((g) => g.status === "analyzed").length}/${games.length} ${t("navGames").toLowerCase()} · ${t("puzzlesFound", { n: puzzles.length })}</p>
+          </div>
         </div>
         <div class="row">
           ${lastGame ? `<a class="btn big" href="#/review/${encodeURIComponent(lastGame.id)}">📋 ${t("reviewLast")}</a>` : ""}
@@ -278,9 +307,12 @@ function settingsView(v: HTMLElement) {
         <input type="range" min="0" max="1" step="0.05" data-k="volume" value="${s.volume}" title="${t("volume")}"/>
         <button class="btn small" id="testSound">♪</button></div>
       <div class="field"><label><input type="checkbox" data-k="voice" ${s.voice ? "checked" : ""}/> ${t("voice")}</label></div>
-      <div class="field"><label>${t("voiceName")}</label>
-        <select data-k="voiceURI"><option value="">${t("voiceDefault")}</option>${vs.map((x) => `<option value="${esc(x.voiceURI)}" ${x.voiceURI === s.voiceURI ? "selected" : ""}>${esc(x.name)} (${x.lang})</option>`).join("")}</select>
-        <button class="btn small" id="testVoice">🔊 ${t("testVoice")}</button></div>
+      <div class="field"><label>${t("voiceEngine")}</label>
+        <select data-k="voiceEngine"><option value="neural" ${s.voiceEngine === "neural" ? "selected" : ""}>${t("voiceNeural")}</option><option value="system" ${s.voiceEngine === "system" ? "selected" : ""}>${t("voiceSystem")}</option></select>
+        <button class="btn small" id="testVoice">🔊 ${t("testVoice")}</button>
+        <small class="muted" id="vstat"></small></div>
+      <div class="field ${s.voiceEngine === "neural" ? "hidden" : ""}"><label>${t("voiceName")}</label>
+        <select data-k="voiceURI"><option value="">${t("voiceDefault")}</option>${vs.map((x) => `<option value="${esc(x.voiceURI)}" ${x.voiceURI === s.voiceURI ? "selected" : ""}>${esc(x.name)} (${x.lang})</option>`).join("")}</select></div>
       <div class="field"><label>${t("voiceRate")} <b id="rateV">${s.voiceRate.toFixed(2)}×</b></label>
         <input type="range" min="0.6" max="1.6" step="0.05" data-k="voiceRate" value="${s.voiceRate}"/></div>
       <div class="field"><label>${t("boardTheme")}</label>
@@ -312,7 +344,10 @@ function settingsView(v: HTMLElement) {
       saveSettings({ [k]: val } as never);
       if (k === "voiceRate") v.querySelector("#rateV")!.textContent = `${Number(val).toFixed(2)}×`;
       if (k === "depth") v.querySelector("#depthV")!.textContent = String(val);
-      if (k === "lang") return route();
+      if (k === "lang" || k === "voiceEngine") {
+        if (settings().voiceEngine === "neural") prepareNeural();
+        return route();
+      }
       flash();
     });
   });
@@ -323,12 +358,17 @@ function settingsView(v: HTMLElement) {
       flash();
     }),
   );
+  const unsubV = onVoiceStatus(({ status, progress }) => {
+    const el = v.querySelector("#vstat");
+    if (!el) return unsubV();
+    el.textContent = s.voiceEngine !== "neural" ? "" : status === "ready" ? `✓ ${t("voiceReady")}` : status === "loading" ? t("voiceDownloading", { p: Math.round(progress * 100) }) : status === "error" ? t("voiceError") : "";
+  });
   v.querySelector<HTMLButtonElement>("#testSound")!.onclick = () => {
     const seq = ["move", "capture", "check", "correct"] as const;
     seq.forEach((n, i) => setTimeout(() => play(n), i * 380));
   };
   v.querySelector<HTMLButtonElement>("#testVoice")!.onclick = () =>
-    speak(settings().lang === "pt" ? "Olá! Eu sou seu treinador. Na partida você jogou [[Nxe5]], mas o melhor era [[Qh5+]]." : "Hi! I'm your coach. In the game you played [[Nxe5]], but the best was [[Qh5+]].", true);
+    speak(settings().lang === "pt" ? "E aí! Eu sou o Léo, seu treinador. Na partida você jogou [[Nxe5]], mas o melhor era [[Qh5+]]. Bora treinar!" : "Hey! I'm Leo, your coach. In the game you played [[Nxe5]], but the best was [[Qh5+]]. Let's train!", true);
   v.querySelector<HTMLButtonElement>("#reset")!.onclick = () => {
     if (!confirm(t("resetConfirm"))) return;
     stopAnalysis();
@@ -345,7 +385,7 @@ function route() {
   const v = document.getElementById("view")!;
   const hash = location.hash.replace(/^#\/?/, "");
   const [path, arg] = hash.split("?")[0].split("/");
-  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", (a as HTMLElement).dataset.r === path));
+  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("on", (a as HTMLElement).dataset.r === (path === "review" ? "games" : path)));
   if (!getUser() && path !== "settings") return homeView(v);
   switch (path) {
     case "train":
@@ -375,6 +415,12 @@ if ("speechSynthesis" in window) speechSynthesis.addEventListener?.("voiceschang
   if (location.hash.startsWith("#/settings")) route();
 });
 unlockAudio();
+// começa a baixar a voz neural do treinador no primeiro clique (fica em cache depois)
+const warmVoice = () => {
+  if (settings().voice) prepareNeural();
+  window.removeEventListener("pointerdown", warmVoice);
+};
+window.addEventListener("pointerdown", warmVoice);
 route();
 
 // sincronização automática ao abrir
