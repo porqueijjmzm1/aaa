@@ -176,12 +176,12 @@ export class ReviewView {
     const me = this.game.userColor;
     const opp = me === "w" ? "b" : "w";
     const count = (side: "w" | "b", c: MoveClass) => r.moves.filter((m, i) => (i % 2 === 0 ? "w" : "b") === side && m.c === c).length;
-    const rows = CLASS_ORDER.filter((c) => count(me, c) + count(opp, c) > 0)
+    const rows = CLASS_ORDER.filter((c) => c !== "forced" || count(me, c) + count(opp, c) > 0)
       .map(
         (c) => `<tr>
-          <td class="cnt" data-c="${c}" data-side="${me}">${count(me, c) || ""}</td>
+          <td class="cnt${count(me, c) ? "" : " zero"}" data-c="${c}" data-side="${me}">${count(me, c)}</td>
           <td><span class="cls-row">${clsIcon(c)} ${className(c)}</span></td>
-          <td class="cnt" data-c="${c}" data-side="${opp}">${count(opp, c) || ""}</td></tr>`,
+          <td class="cnt${count(opp, c) ? "" : " zero"}" data-c="${c}" data-side="${opp}">${count(opp, c)}</td></tr>`,
       )
       .join("");
     return `<table>

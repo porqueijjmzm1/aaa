@@ -257,6 +257,8 @@ input[type="range"] { accent-color: var(--accent); padding: 0; }
 .summary .accrow td:nth-child(2) { font-size: 12.5px; color: var(--muted); text-align: center; }
 .summary .cnt { cursor: pointer; width: 70px; }
 .summary .cnt:hover { color: var(--accent); }
+.summary .cnt.zero { color: #6f6d6a; cursor: default; }
+.summary .cnt.zero:hover { color: #6f6d6a; }
 
 .moves { flex: 1 1 auto; min-height: 120px; max-height: 240px; overflow-y: auto; display: grid; grid-template-columns: 40px 1fr 1fr; gap: 1px 4px; background: #1f1e1b; border-radius: 8px; padding: 6px; align-content: start; position: relative; }
 .moves .num { color: var(--muted); font-size: 13px; align-self: center; padding-left: 4px; font-weight: 700; }

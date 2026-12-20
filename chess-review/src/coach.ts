@@ -129,6 +129,8 @@ export function lineFacts(fen: string, line: string[], mateIn?: number): LineFac
   }
   facts.gain = anyOdd ? settled : gain;
   facts.biggest = biggest;
+  // só é garfo de verdade se a linha do motor realmente ganha material (ou dá mate)
+  if (Math.max(facts.gain, gain) < 2 && !mateIn) facts.fork = [];
   return facts;
 }
 
@@ -147,9 +149,11 @@ function forkTargets(c: Chess, sq: Square, me: "w" | "b"): string[] {
   } catch {
     return [];
   }
+  // a peça que garfa não pode simplesmente ser capturada de graça
+  if (c.isAttacked(sq, opp) && !c.isAttacked(sq, me)) return [];
   const targets: string[] = [];
   for (const m of probe.moves({ square: sq, verbose: true })) {
-    if (!m.captured) continue;
+    if (!m.captured || m.captured === "p") continue; // peões não contam como alvo de garfo
     const tv = V[m.captured];
     const defended = c.isAttacked(m.to as Square, opp);
     if (m.captured === "k" || tv > V[piece.type] || !defended) targets.push(m.captured);
