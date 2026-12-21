@@ -1,3 +1,4 @@
+import { typeHtml } from "./typewriter";
 // Tela de treino: a revisão infinita.
 import { Chess } from "chess.js";
 import { Board, MARK, ARROW } from "./board";
@@ -66,7 +67,10 @@ export class Trainer {
         </aside>
       </section>`;
     this.board = new Board(this.root.querySelector("#board") as HTMLElement);
-    this.$("#speakBtn").onclick = () => speak(this.lastMsg, true);
+    this.$("#speakBtn").onclick = () => {
+      typeHtml(this.$("#bubble"), msgToHtml(this.lastMsg));
+      speak(this.lastMsg, true);
+    };
     this.$("#hintBtn").onclick = () => this.hint();
     this.$("#solBtn").onclick = () => void this.reveal();
     this.$("#nextBtn").onclick = () => void this.next();
@@ -98,7 +102,7 @@ export class Trainer {
   private say(msg: Msg, tone: "" | "good" | "bad" = "") {
     this.lastMsg = msg;
     const b = this.$("#bubble");
-    b.innerHTML = msgToHtml(msg);
+    typeHtml(b, msgToHtml(msg));
     b.parentElement!.className = `bubble ${tone}`;
     setMood(tone === "good" ? "happy" : tone === "bad" ? "sad" : "neutral");
     speak(msg);

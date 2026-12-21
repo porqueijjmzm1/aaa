@@ -27,6 +27,22 @@ let token = 0;
 let sources: AudioBufferSourceNode[] = [];
 let levelRaf = 0;
 
+// ---------- progresso da fala (para o texto aparecer junto com a voz) ----------
+export type SpeechEvent = { kind: "start"; seq: number } | { kind: "progress"; seq: number; frac: number } | { kind: "end"; seq: number };
+const speechFns = new Set<(e: SpeechEvent) => void>();
+let speechSeq = 0;
+/** Número da última fala iniciada. */
+export function speechSeqNow() {
+  return speechSeq;
+}
+export function onSpeech(fn: (e: SpeechEvent) => void) {
+  speechFns.add(fn);
+  return () => speechFns.delete(fn);
+}
+function emitSpeech(e: SpeechEvent) {
+  speechFns.forEach((f) => f(e));
+}
+
 function emitLevel(level: number, speaking: boolean) {
   window.dispatchEvent(new CustomEvent("coach-voice", { detail: { level, speaking } }));
 }
@@ -110,14 +126,20 @@ async function speakNeural(text: string, my: number): Promise<void> {
   gain.gain.value = Math.min(1.4, 0.6 + settings().volume);
   analyser.connect(gain).connect(ctx.destination);
   const buf = new Uint8Array(analyser.fftSize);
+  const seq = speechSeq;
+  const parts = sentences(text);
+  const lens = parts.map((x) => x.length + 1);
+  const totalLen = lens.reduce((a, b) => a + b, 0) || 1;
+  let seg = { a: 0, b: 0, t0: 0, dur: 1 };
   const tick = () => {
+    const k = Math.min(1, Math.max(0, (ctx.currentTime - seg.t0) / seg.dur));
+    if (my === token) emitSpeech({ kind: "progress", seq, frac: seg.a + (seg.b - seg.a) * k });
     analyser.getByteTimeDomainData(buf);
     let sum = 0;
     for (const v of buf) sum += (v - 128) * (v - 128);
     emitLevel(Math.min(1, Math.sqrt(sum / buf.length) / 28), true);
     levelRaf = requestAnimationFrame(tick);
   };
-  const parts = sentences(text);
   // sintetiza a próxima frase enquanto a atual toca
   const jobs = parts.map(() => null as Promise<{ pcm: Float32Array; sampleRate: number }> | null);
   const job = (i: number) => (jobs[i] ??= synth(parts[i]));
@@ -133,6 +155,8 @@ async function speakNeural(text: string, my: number): Promise<void> {
     src.buffer = ab;
     src.connect(analyser);
     sources.push(src);
+    const before = lens.slice(0, i).reduce((a, b) => a + b, 0);
+    seg = { a: before / totalLen, b: (before + lens[i]) / totalLen, t0: ctx.currentTime, dur: Math.max(0.05, ab.duration) };
     if (!started) {
       started = true;
       tick();
@@ -176,8 +200,18 @@ function speakSystem(text: string, my: number): Promise<void> {
     u.pitch = 0.95;
     // a voz do sistema não dá o volume real: a boca "fala" em ritmo de sílabas
     let t = 0;
+    const seq = speechSeq;
+    let boundary = -1;
+    let t0 = 0;
+    const est = Math.max(1, text.length / (14 * (u.rate || 1))); // duração estimada (s)
+    u.onboundary = (e) => {
+      boundary = Math.max(boundary, (e.charIndex + (e.charLength || 0)) / text.length);
+    };
     const flap = () => {
       t += 1;
+      if (!t0) t0 = performance.now();
+      const frac = boundary >= 0 ? boundary : Math.min(0.97, (performance.now() - t0) / 1000 / est);
+      if (my === token) emitSpeech({ kind: "progress", seq, frac });
       emitLevel(0.25 + 0.55 * Math.abs(Math.sin(t * 0.55)) * (0.6 + Math.random() * 0.4), true);
       levelRaf = requestAnimationFrame(flap);
     };
@@ -198,6 +232,16 @@ export async function speakText(text: string): Promise<void> {
   stopVoice();
   const my = token;
   if (!text.trim()) return;
+  const seq = ++speechSeq;
+  emitSpeech({ kind: "start", seq });
+  try {
+    await speakAny(text, my);
+  } finally {
+    if (my === token) emitSpeech({ kind: "end", seq });
+  }
+}
+
+async function speakAny(text: string, my: number): Promise<void> {
   if (useNeural()) {
     prepareNeural();
     if (status === "ready" && loadedLang === settings().lang) {

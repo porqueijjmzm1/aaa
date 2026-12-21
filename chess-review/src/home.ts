@@ -1,3 +1,4 @@
+import { typeHtml, typeText } from "./typewriter";
 // Página inicial: apresentação (sem usuário) e painel (com usuário).
 import { lang, locale, t } from "./i18n";
 import { getGames, getPuzzles, getStats, getUser, getLastSync, getReview, setUser, type GameRecord, type TimeClass, type MoveClass } from "./storage";
@@ -63,7 +64,7 @@ async function runDemo(root: HTMLElement) {
       if (m.say) {
         say.classList.remove("show");
         await sleep(60);
-        say.textContent = L(...m.say);
+        typeText(say, L(...m.say));
         say.classList.add("show");
         setMood(m.c === "brilliant" ? "wow" : m.c === "blunder" || m.c === "mistake" ? "sad" : "happy");
       }
@@ -233,7 +234,7 @@ function ring(p: number) {
 
 function coachLine(pending: number, last?: GameRecord) {
   if (last && last.status !== "analyzed")
-    return L(`Sua última partida foi uma ${last.result === "win" ? "vitória" : last.result === "loss" ? "derrota" : "partida empatada"} contra ${esc(last.opponent)}. Bora ver onde dava para melhorar?`, `Your last game was a ${last.result} against ${esc(last.opponent)}. Want to see what could be better?`);
+    return L(`Sua última partida foi uma ${last.result === "win" ? "vitória" : last.result === "loss" ? "derrota" : "partida empatada"}. Bora ver onde dava para melhorar?`, `Your last game was a ${last.result}. Want to see what could be better?`);
   if (pending) return L(`Você tem <b>${pending}</b> ${pending === 1 ? "erro esperando" : "erros esperando"} para virar acerto. Vamos treinar?`, `You have <b>${pending}</b> mistake${pending === 1 ? "" : "s"} waiting to be fixed. Let's train!`);
   return L("Tudo em dia! Analise mais partidas para eu encontrar novos exercícios para você.", "All caught up! Analyze more games so I can find new puzzles for you.");
 }
@@ -367,6 +368,8 @@ function dashboard(v: HTMLElement) {
   renderHomeProgress(syncState());
   bindRangeControl(v, () => dashboard(v));
   animate(v);
+  const bubble = v.querySelector<HTMLElement>(".d-bubble");
+  if (bubble) typeHtml(bubble, bubble.innerHTML);
 }
 
 export function renderHomeProgress(s: SyncState) {

@@ -1,3 +1,4 @@
+import { typeHtml } from "./typewriter";
 // Revisão de partida lance a lance: classificação, barra de avaliação, gráfico e narração do treinador.
 import { Chess } from "chess.js";
 import { Board, ARROW } from "./board";
@@ -75,6 +76,8 @@ export class ReviewView {
         <div class="needs-coach"><div class="avatar">${coachAvatar()}</div><div class="bubble"><p>${t("analyzingGame")}</p></div></div>
         <button class="btn primary big hidden" id="go">⚡ ${t("analyzeNow")}</button><div id="prog"></div>
       </section>`;
+    const say = this.root.querySelector<HTMLElement>(".needs-coach .bubble p");
+    if (say) typeHtml(say, say.innerHTML);
     const go = this.root.querySelector<HTMLButtonElement>("#go");
     if (!go) return;
     setMood("think");
@@ -163,7 +166,10 @@ export class ReviewView {
     this.$("#last").onclick = () => this.go(this.fens.length - 1);
     this.$("#auto").onclick = () => this.toggleAuto();
     this.$("#nextErr").onclick = () => this.nextMistake();
-    this.$("#speakBtn").onclick = () => speak(this.lastMsg, true);
+    this.$("#speakBtn").onclick = () => {
+      typeHtml(this.$("#bubble"), msgToHtml(this.lastMsg));
+      speak(this.lastMsg, true);
+    };
     (this.$("#narr") as HTMLSelectElement).onchange = (e) => {
       saveSettings({ narration: (e.target as HTMLSelectElement).value as "all" | "errors" | "off" });
       if (settings().narration === "off") stopSpeaking();
@@ -377,7 +383,7 @@ export class ReviewView {
     }
     if (p === 0) this.$("#bubble").parentElement!.className = "bubble";
     this.lastMsg = msg;
-    this.$("#bubble").innerHTML = msgToHtml(msg);
+    typeHtml(this.$("#bubble"), msgToHtml(msg));
     if (p === 0) setMood("neutral");
     else {
       const c = this.review.moves[p - 1].c;

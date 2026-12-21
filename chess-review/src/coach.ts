@@ -207,7 +207,7 @@ export const coach = {
   intro(p: Puzzle, opponentLabel: string): Msg {
     const color = p.color === "w" ? L("brancas", "White") : L("pretas", "Black");
     const open = pick(L(["Vamos lá!", "Bora!", "Próximo desafio.", "Atenção a esta."], ["Let's go!", "Here we go.", "Next one.", "Look closely."]));
-    const ctx = L(`Lance ${p.moveNumber} contra ${opponentLabel}.`, `Move ${p.moveNumber} against ${opponentLabel}.`);
+    const ctx = L(`Lance ${p.moveNumber} da sua partida.`, `Move ${p.moveNumber} of your game.`);
     let what: string;
     if (p.isMate) {
       const n = Math.ceil(p.solution.length / 2);
@@ -307,14 +307,14 @@ export const reviewCoach = {
     const list = parts.length ? parts.join(", ") : L("nenhum erro sério", "no serious mistakes");
     const verdict = acc >= 90 ? L("Partida excelente!", "Excellent game!") : acc >= 75 ? L("Boa partida.", "Good game.") : acc >= 60 ? L("Deu para aprender bastante aqui.", "Lots to learn here.") : L("Partida difícil, vamos ver onde melhorar.", "A tough one, let's see where to improve.");
     return L(
-      `Revisão da partida contra ${g.opponent}: ${res}. Sua precisão foi de ${acc.toFixed(1).replace(".0", "").replace(".", ",")} por cento, com ${list}. ${verdict} Use as setas para avançar.`,
-      `Game review against ${g.opponent}: ${res}. Your accuracy was ${acc.toFixed(1).replace(".0", "")} percent, with ${list}. ${verdict} Use the arrows to step through.`,
+      `Revisão da partida: ${res}. Sua precisão foi de ${acc.toFixed(1).replace(".0", "").replace(".", ",")} por cento, com ${list}. ${verdict} Use as setas para avançar.`,
+      `Game review: ${res}. Your accuracy was ${acc.toFixed(1).replace(".0", "")} percent, with ${list}. ${verdict} Use the arrows to step through.`,
     );
   },
 
   move(m: ReviewMove, fenBefore: string, ply: number, isUser: boolean, opponent: string, ctx: { prev?: ReviewMove; opening?: string } = {}): Msg {
     const color = ply % 2 === 0 ? "w" : "b";
-    const who = isUser ? "" : L(`${opponent}: `, `${opponent}: `);
+    const who = isUser ? "" : L("Adversário: ", "Opponent: ");
     const san = `[[${m.s}]]`;
     const prev = ctx.prev ? { to: ctx.prev.u.slice(2, 4), captured: ctx.prev.s.includes("x") } : undefined;
     const ex = explainMove(fenBefore, m.u, { ply, prev, warn: isBad(m.c) });
@@ -341,7 +341,7 @@ export const reviewCoach = {
     }
     // imprecisão, erro, vitória perdida, capivarada
     const label = { inaccuracy: L("uma imprecisão", "an inaccuracy"), mistake: L("um erro", "a mistake"), miss: L("uma vitória perdida", "a missed win"), blunder: L("uma capivarada", "a blunder") }[m.c as "inaccuracy"];
-    let head = (isUser ? L(`${san} é ${label}.`, `${san} is ${label}.`) : L(`${opponent} errou: ${san} é ${label}.`, `${opponent} slipped: ${san} is ${label}.`)) + exs;
+    let head = (isUser ? L(`${san} é ${label}.`, `${san} is ${label}.`) : L(`O adversário errou: ${san} é ${label}.`, `Your opponent slipped: ${san} is ${label}.`)) + exs;
     if (m.bs && m.bl?.length) {
       const prevMate = undefined;
       const bf = lineFacts(fenBefore, m.bl, prevMate);
