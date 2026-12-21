@@ -372,14 +372,17 @@ function dashboard(v: HTMLElement) {
   if (bubble) typeHtml(bubble, bubble.innerHTML);
 }
 
+const fmtWhen = (t: number) => new Date(t).toLocaleString(locale(), { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
 export function renderHomeProgress(s: SyncState) {
   const el = document.getElementById("homeProgress");
   if (!el) return;
   const active = s.phase === "fetching" || s.phase === "analyzing";
   const last = getLastSync();
+  const newest = getGames().reduce((m, g) => Math.max(m, g.endTime), 0);
   el.innerHTML = active
     ? `<span class="spinner"></span> <span>${esc(s.message)}</span>`
-    : `<span class="muted">${last ? `${L("Atualizado", "Updated")} ${new Date(last).toLocaleString(locale(), { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span>
+    : `<span class="muted">${last ? `${L("Atualizado", "Updated")} ${fmtWhen(last)}` : ""}${newest ? ` · ${L("última partida", "last game")} ${fmtWhen(newest)}` : ""}${s.phase === "done" || s.phase === "error" ? ` · ${esc(s.message)}` : ""}</span>
        <button class="btn small" id="syncBtn">⟳ ${t("syncNew")}</button>`;
   const sb = el.querySelector<HTMLButtonElement>("#syncBtn");
   if (sb) sb.onclick = () => void syncGames(getUser()).catch(() => undefined);

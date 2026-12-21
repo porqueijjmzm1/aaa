@@ -90,7 +90,9 @@ export async function fetchAllGames(
   knownIds: Set<string>,
   onMonth: (games: GameRecord[], label: string, index: number, total: number) => void,
 ): Promise<number> {
-  const { archives } = await getJson<{ archives: string[] }>(`${API}/player/${encodeURIComponent(user.toLowerCase())}/games/archives`);
+  // "?t=" evita que o cache do servidor do Chess.com devolva uma versão de minutos/horas atrás
+  const bust = `?t=${Math.floor(Date.now() / 1000)}`;
+  const { archives } = await getJson<{ archives: string[] }>(`${API}/player/${encodeURIComponent(user.toLowerCase())}/games/archives${bust}`);
   const months = [...archives].reverse();
   let added = 0;
   let knownStreak = 0;
@@ -98,7 +100,9 @@ export async function fetchAllGames(
     const url = months[i];
     const [y, m] = url.split("/").slice(-2);
     // sem cache aqui: no primeiro sync são todos os meses (só guardamos os dados leves)
-    const { games } = await getJson<{ games: ApiGame[] }>(url);
+    // os dois meses mais recentes mudam: pede a versão mais nova
+    const { games } = await getJson<{ games: ApiGame[] }>(i < 2 ? url + bust : url);
+    if (i === 0) monthCache.set(url, games);
     const fresh: GameRecord[] = [];
     let knownHere = 0;
     for (const g of games) {
@@ -128,8 +132,9 @@ export async function fetchGamePgn(game: GameRecord, user: string): Promise<stri
   let found = (await getMonth(archive)).find((g) => g.url === game.url);
   if (!found) {
     // o mês guardado pode ser de antes da partida: baixa de novo
-    monthCache.delete(archive);
-    found = (await getMonth(archive)).find((g) => g.url === game.url);
+    const { games } = await getJson<{ games: ApiGame[] }>(`${archive}?t=${Math.floor(Date.now() / 1000)}`);
+    monthCache.set(archive, games);
+    found = games.find((g) => g.url === game.url);
   }
   if (!found?.pgn) throw new Error("game not found");
   return found.pgn;
