@@ -227,7 +227,7 @@ function freeSpace(step: number): boolean {
   if (step === 1) {
     const games = getGames();
     if (!games.some((g) => g.pgn)) return false;
-    localStorage.setItem(K.games, JSON.stringify(games.map((g) => (g.pgn ? { ...g, pgn: "" } : g))));
+    localStorage.setItem(K.games, packGames(games.map((g) => (g.pgn ? { ...g, pgn: "" } : g))));
     return true;
   }
   const ids = reviewIds();
@@ -257,7 +257,7 @@ function write(key: string, value: unknown) {
   if (key === K.games) {
     // se faltar espaço, as partidas passam a ser gravadas sem PGN
     const games = value as GameRecord[];
-    setRaw(key, (step) => JSON.stringify(step >= 2 ? games.map((g) => (g.pgn ? { ...g, pgn: "" } : g)) : games));
+    setRaw(key, (step) => packGames(step >= 2 ? games.map((g) => (g.pgn ? { ...g, pgn: "" } : g)) : games));
     return;
   }
   setRaw(key, JSON.stringify(value));
@@ -285,8 +285,27 @@ export function setUser(u: string) {
   changed("main");
 }
 
+// Partidas gravadas de forma compacta: sem campos repetidos ou que dá para recalcular
+// (url = id, arquivo mensal = data da partida, PGN vazio). Os dados de resultado ficam todos.
+type PackedGame = Omit<GameRecord, "url" | "pgn" | "archive"> & { url?: string; pgn?: string; archive?: string };
+function packGames(games: GameRecord[]): string {
+  return JSON.stringify(
+    games.map((g) => {
+      const { url, pgn, archive, ...rest } = g;
+      const p: PackedGame = rest;
+      if (url !== g.id) p.url = url;
+      if (pgn) p.pgn = pgn;
+      if (archive && !archive.endsWith(`/${archiveMonth(g.endTime)}`)) p.archive = archive;
+      return p;
+    }),
+  );
+}
+function archiveMonth(t: number) {
+  const d = new Date(t);
+  return `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
 export function getGames(): GameRecord[] {
-  return read<GameRecord[]>(K.games, []);
+  return read<PackedGame[]>(K.games, []).map((g) => ({ ...g, url: g.url ?? g.id, pgn: g.pgn ?? "" }));
 }
 export function saveGames(games: GameRecord[]) {
   write(K.games, games);
@@ -347,12 +366,42 @@ export function getReview(gameId: string): GameReview | null {
   const r = read<GameReview | null>(RV + gameId, null);
   return r && r.v === REVIEW_VERSION ? r : null;
 }
+/** Quantas partidas guardam análise e lances completos neste navegador (as mais recentes). */
+export const KEEP_FULL = 30;
+
+/** Ids das partidas mais recentes, que podem guardar dados completos. */
+export function recentIds(n = KEEP_FULL): Set<string> {
+  return new Set([...getGames()].sort((a, b) => b.endTime - a.endTime).slice(0, n).map((g) => g.id));
+}
+
+/**
+ * Mantém análise completa e lances só das partidas mais recentes. Das antigas fica o resumo
+ * (resultado, adversário, rating, precisão), que é o que as estatísticas usam.
+ * Ao abrir uma antiga, ela é baixada da conta ou analisada de novo.
+ */
+export function pruneOld(keep?: string) {
+  const games = getGames();
+  const end = new Map(games.map((g) => [g.id, g.endTime]));
+  const ids = reviewIds().sort((a, b) => (end.get(b) ?? 0) - (end.get(a) ?? 0));
+  const kept = new Set(ids.slice(0, KEEP_FULL));
+  if (keep) kept.add(keep);
+  for (const id of ids) if (!kept.has(id)) localStorage.removeItem(RV + id);
+  if (games.some((g) => g.pgn && !kept.has(g.id))) {
+    try {
+      setRaw(K.games, packGames(games.map((g) => (g.pgn && !kept.has(g.id) ? { ...g, pgn: "" } : g))));
+    } catch {
+      /* nada */
+    }
+  }
+}
+
 export function saveReview(gameId: string, r: GameReview) {
   try {
     setRaw(RV + gameId, JSON.stringify(r));
   } catch (e) {
     console.warn("sem espaço para salvar a revisão", e);
   }
+  pruneOld(gameId);
   changed("review", [gameId]);
 }
 
@@ -360,6 +409,8 @@ export function saveReview(gameId: string, r: GameReview) {
 export function cleanupStorage() {
   try {
     freeSpace(0);
+    pruneOld();
+    setRaw(K.games, packGames(getGames())); // regrava no formato compacto
   } catch {
     /* nada */
   }

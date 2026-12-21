@@ -14,7 +14,7 @@ import { firebaseConfig } from "./firebase-config";
 import { setCloudState } from "./cloud";
 import {
   getGames, getPuzzles, getReview, getStats, getUser, localMainAt, onLocalChange, quietly, reviewIds, saveGames, savePuzzles,
-  saveReview, saveSettings, REVIEW_VERSION, saveStats, setUser, settings, type GameRecord, type GameReview, type Puzzle, type Settings, type Stats,
+  saveReview, saveSettings, REVIEW_VERSION, recentIds, KEEP_FULL, saveStats, setUser, settings, type GameRecord, type GameReview, type Puzzle, type Settings, type Stats,
 } from "./storage";
 import { lang } from "./i18n";
 
@@ -139,8 +139,13 @@ async function pullAndMerge() {
   // revisões: baixa as que faltam aqui, envia as que faltam lá
   const index = remote.reviews ?? {};
   const local = new Set(reviewIds());
+  // só baixa as revisões das partidas mais recentes (as antigas vêm sob demanda, ao abrir)
+  const recent = recentIds();
+  const known = new Set(getGames().map((g) => g.id));
+  let unknownLeft = KEEP_FULL;
   for (const [docId, gameId] of Object.entries(index)) {
     if (local.has(gameId) && getReview(gameId)) continue;
+    if (known.has(gameId) ? !recent.has(gameId) : unknownLeft-- <= 0) continue;
     const r = await getDoc(doc(db, "users", uid, "reviews", docId));
     if (!r.exists()) continue;
     const data = r.data() as { review: GameReview; game?: GameRecord };
@@ -157,6 +162,15 @@ async function pullAndMerge() {
   for (const gameId of local) if (!Object.values(index).includes(gameId) && getReview(gameId)) dirty.reviews.add(gameId);
   dirty.main = true;
   await push();
+}
+
+/** Revisão guardada na conta (para partidas antigas que não ficam no navegador). */
+export async function remoteReview(gameId: string): Promise<GameReview | null> {
+  await ready;
+  if (!uid) return null;
+  const r = await getDoc(doc(db, "users", uid, "reviews", reviewDocId(gameId)));
+  const review = r.exists() ? (r.data() as { review?: GameReview }).review : undefined;
+  return review && review.v === REVIEW_VERSION ? review : null;
 }
 
 // ---------- envio ----------

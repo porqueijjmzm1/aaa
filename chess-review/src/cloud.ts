@@ -63,6 +63,16 @@ export async function resetPassword(email: string) {
 export async function signOutCloud() {
   return (await impl()).signOutCloud();
 }
+/** Busca a revisão de uma partida na conta (null se não houver conta ou revisão). */
+export async function cloudReview(gameId: string) {
+  if (!cloudAvailable() || !localStorage.getItem(ON)) return null;
+  try {
+    return await Promise.race([(await impl()).remoteReview(gameId), new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+  } catch {
+    return null;
+  }
+}
+
 export async function syncNow() {
   return (await impl()).syncNow();
 }

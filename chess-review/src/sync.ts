@@ -2,8 +2,9 @@
 import { fetchAllGames, fetchGamePgn, UserNotFoundError } from "./chesscom";
 import { analyzeGame, StoppedError } from "./analyzer";
 import { backgroundEngine, interactiveEngine } from "./engine";
-import { addPuzzles, saveReview, getGames, saveGames, settings, setLastSync, upsertGame, getPuzzles, getUser, type GameRecord, type GameReview } from "./storage";
+import { addPuzzles, saveReview, getGames, saveGames, settings, setLastSync, upsertGame, getPuzzles, getUser, quietly, type GameRecord, type GameReview } from "./storage";
 import { t } from "./i18n";
+import { cloudReview } from "./cloud";
 
 export interface SyncState {
   phase: "idle" | "fetching" | "analyzing" | "done" | "error";
@@ -142,6 +143,13 @@ export function analyzeNow(gameId: string, onMove?: (ply: number, total: number)
   const promise = (async () => {
     const found = getGames().find((g) => g.id === gameId);
     if (!found) throw new Error("no game");
+    // partida antiga já analisada antes: tenta trazer a revisão da conta em vez de analisar de novo
+    const saved = await cloudReview(gameId);
+    if (saved) {
+      quietly(() => saveReview(gameId, saved));
+      upsertGame({ ...getGames().find((g) => g.id === gameId)!, status: "analyzed", accuracy: saved.acc });
+      return saved;
+    }
     const game = await ensurePgn(found);
     const engine = interactiveEngine();
     await engine.whenReady();

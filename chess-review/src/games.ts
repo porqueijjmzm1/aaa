@@ -13,7 +13,8 @@ const TC_COLOR: Record<TimeClass, string> = { rapid: "#81b64c", blitz: "#f7c045"
 const TC_ICON: Record<TimeClass, string> = { rapid: "⏱", blitz: "⚡", bullet: "•", daily: "☀" };
 
 let ro: ResizeObserver | null = null;
-const state = { tc: "all" as TcFilter, result: "all", search: "", shown: 50 };
+const PAGE = 20;
+const state = { tc: "all" as TcFilter, result: "all", search: "", shown: PAGE };
 
 function howLabel(how?: string): string {
   const m: Record<string, [string, string]> = {
@@ -186,7 +187,7 @@ function rowHtml(g: GameRecord) {
   const res = g.result === "win" ? "+" : g.result === "loss" ? "−" : "=";
   const date = new Date(g.endTime).toLocaleDateString(locale(), { day: "2-digit", month: "short", year: "numeric" });
   const fresh = g.status === "analyzed" && !!getReview(g.id);
-  const acc = fresh && g.accuracy ? `<span class="acc-pill">${g.accuracy[g.userColor].toFixed(1)}</span>` : "";
+  const acc = g.accuracy ? `<span class="acc-pill">${g.accuracy[g.userColor].toFixed(1)}</span>` : "";
   return `<a class="grow" href="#/review/${encodeURIComponent(g.id)}">
     <span class="gres ${g.result}" title="${t(g.result)}">${res}</span>
     <span class="gtc" title="${t(g.timeClass)}" style="color:${TC_COLOR[g.timeClass]}">${TC_ICON[g.timeClass]}<small>${tcLabel(g)}</small></span>
@@ -196,7 +197,7 @@ function rowHtml(g: GameRecord) {
     </span>
     <span class="ghow"><b class="${g.result}">${t(g.result)}</b><small class="muted">${howLabel(g.how)}</small></span>
     <span class="gdate muted">${date}</span>
-    <span class="gact">${fresh ? `${acc}<span class="btn small">📋 ${t("review")}</span>` : `<span class="btn small primary">⚡ ${L("Analisar", "Analyze")}</span>`}</span>
+    <span class="gact">${fresh ? `${acc}<span class="btn small">📋 ${t("review")}</span>` : `${acc}<span class="btn small primary">⚡ ${L("Analisar", "Analyze")}</span>`}</span>
   </a>`;
 }
 
@@ -207,7 +208,9 @@ function listHtml(games: GameRecord[]) {
     .sort((a, b) => b.endTime - a.endTime);
   return {
     total: list.length,
-    html: list.slice(0, state.shown).map(rowHtml).join("") + (list.length > state.shown ? `<button class="btn ghost more" id="more">${L("Mostrar mais", "Show more")} (${list.length - state.shown})</button>` : ""),
+    html: list.slice(0, state.shown).map(rowHtml).join("") + (list.length > state.shown
+        ? `<button class="btn ghost more" id="more">${L("Ver mais", "See more")} <small class="muted">· ${list.length - state.shown} ${L("restantes", "left")}</small></button>`
+        : ""),
   };
 }
 
@@ -259,11 +262,11 @@ export function gamesView(v: HTMLElement) {
     ro = new ResizeObserver(() => drawElo(box, filtered(getGames()), true));
     ro.observe(box);
     renderList();
-    v.querySelectorAll<HTMLElement>("[data-tc]").forEach((a) => (a.onclick = () => { state.tc = a.dataset.tc as TcFilter; state.shown = 50; render(); }));
+    v.querySelectorAll<HTMLElement>("[data-tc]").forEach((a) => (a.onclick = () => { state.tc = a.dataset.tc as TcFilter; state.shown = PAGE; render(); }));
     bindRangeControl(v, () => render());
     const search = v.querySelector("#search") as HTMLInputElement;
-    search.oninput = () => { state.search = search.value; state.shown = 50; renderList(); };
-    (v.querySelector("#resultSel") as HTMLSelectElement).onchange = (e) => { state.result = (e.target as HTMLSelectElement).value; state.shown = 50; renderList(); };
+    search.oninput = () => { state.search = search.value; state.shown = PAGE; renderList(); };
+    (v.querySelector("#resultSel") as HTMLSelectElement).onchange = (e) => { state.result = (e.target as HTMLSelectElement).value; state.shown = PAGE; renderList(); };
     const sb = v.querySelector<HTMLButtonElement>("#syncBtn");
     if (sb) sb.onclick = () => { void syncGames(user).catch(() => undefined); render(); };
   };
@@ -274,7 +277,7 @@ export function gamesView(v: HTMLElement) {
     el.innerHTML = html;
     v.querySelector("#listCount")!.textContent = `${total} ${L("partidas", "games")}`;
     const more = v.querySelector<HTMLButtonElement>("#more");
-    if (more) more.onclick = () => { state.shown += 100; renderList(); };
+    if (more) more.onclick = () => { state.shown += PAGE; renderList(); };
   };
   render();
   // atualiza enquanto sincroniza (no máximo a cada 1,5 s)
