@@ -195,17 +195,72 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-function write(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch (e) {
-    // Quota cheia: descarta o PGN das partidas já analisadas e tenta de novo.
-    if (key !== K.games) {
-      const games = getGames().map((g) => (g.status === "analyzed" ? { ...g, pgn: "" } : g));
-      localStorage.setItem(K.games, JSON.stringify(games));
-      localStorage.setItem(key, JSON.stringify(value));
-    } else throw e;
+function isQuota(e: unknown) {
+  const n = (e as { name?: string })?.name ?? "";
+  return n === "QuotaExceededError" || n === "NS_ERROR_DOM_QUOTA_REACHED" || (e as { code?: number })?.code === 22;
+}
+
+/**
+ * Libera espaço no localStorage, do mais barato ao mais caro. Devolve false quando não há mais o que liberar.
+ * 1) revisões de versões antigas do analisador (seriam refeitas de qualquer jeito)
+ * 2) PGN das partidas (é baixado de novo do Chess.com quando preciso)
+ * 3) as revisões mais antigas (ficam na conta, se houver, e podem ser refeitas)
+ */
+function freeSpace(step: number): boolean {
+  if (step === 0) {
+    let freed = false;
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith(RV)) continue;
+      try {
+        const r = JSON.parse(localStorage.getItem(k) || "null") as GameReview | null;
+        if (!r || r.v !== REVIEW_VERSION) {
+          localStorage.removeItem(k);
+          freed = true;
+        }
+      } catch {
+        localStorage.removeItem(k);
+        freed = true;
+      }
+    }
+    return freed;
   }
+  if (step === 1) {
+    const games = getGames();
+    if (!games.some((g) => g.pgn)) return false;
+    localStorage.setItem(K.games, JSON.stringify(games.map((g) => (g.pgn ? { ...g, pgn: "" } : g))));
+    return true;
+  }
+  const ids = reviewIds();
+  if (ids.length < 2) return false;
+  const end = new Map(getGames().map((g) => [g.id, g.endTime]));
+  ids.sort((a, b) => (end.get(a) ?? 0) - (end.get(b) ?? 0));
+  for (const id of ids.slice(0, Math.max(1, Math.ceil(ids.length / 5)))) localStorage.removeItem(RV + id);
+  return true;
+}
+
+/** Grava com tolerância a falta de espaço: libera o que for preciso e tenta de novo. */
+function setRaw(key: string, raw: string | ((step: number) => string)) {
+  const value = (step: number) => (typeof raw === "string" ? raw : raw(step));
+  for (let step = 0; ; step++) {
+    try {
+      localStorage.setItem(key, value(step));
+      return;
+    } catch (e) {
+      if (!isQuota(e)) throw e;
+      if (step > 12) throw e;
+      if (!freeSpace(Math.min(step, 2)) && step >= 2) throw e;
+    }
+  }
+}
+
+function write(key: string, value: unknown) {
+  if (key === K.games) {
+    // se faltar espaço, as partidas passam a ser gravadas sem PGN
+    const games = value as GameRecord[];
+    setRaw(key, (step) => JSON.stringify(step >= 2 ? games.map((g) => (g.pgn ? { ...g, pgn: "" } : g)) : games));
+    return;
+  }
+  setRaw(key, JSON.stringify(value));
 }
 
 let settingsCache: Settings | null = null;
@@ -294,11 +349,20 @@ export function getReview(gameId: string): GameReview | null {
 }
 export function saveReview(gameId: string, r: GameReview) {
   try {
-    localStorage.setItem(RV + gameId, JSON.stringify(r));
-  } catch {
-    /* sem espaço: a revisão pode ser refeita depois */
+    setRaw(RV + gameId, JSON.stringify(r));
+  } catch (e) {
+    console.warn("sem espaço para salvar a revisão", e);
   }
   changed("review", [gameId]);
+}
+
+/** Remove revisões de versões antigas (ocupam espaço e nunca mais são usadas). */
+export function cleanupStorage() {
+  try {
+    freeSpace(0);
+  } catch {
+    /* nada */
+  }
 }
 
 export function resetAll() {

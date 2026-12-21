@@ -1,7 +1,7 @@
 import "./style.css";
 import { t, locale } from "./i18n";
 import {
-  getUser, getPuzzles, settings, saveSettings, resetAll, getLastSync,
+  getUser, getPuzzles, settings, saveSettings, resetAll, getLastSync, cleanupStorage,
 } from "./storage";
 import { syncGames, onSync, syncState, stopAnalysis, type SyncState } from "./sync";
 import { Trainer } from "./trainer";
@@ -246,8 +246,13 @@ const warmVoice = () => {
 window.addEventListener("pointerdown", warmVoice);
 route();
 
-// sincronização automática ao abrir
-const u = getUser();
-if (u) {
-  if (settings().autoSync && Date.now() - getLastSync() > 10 * 60_000) void syncGames(u).catch(() => undefined);
+// sincronização automática: ao abrir o site e sempre que a aba volta a ficar visível
+cleanupStorage();
+function autoSync(minGap: number) {
+  const user = getUser();
+  if (user && settings().autoSync && Date.now() - getLastSync() > minGap) void syncGames(user).catch(() => undefined);
 }
+autoSync(60_000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") autoSync(2 * 60_000);
+});

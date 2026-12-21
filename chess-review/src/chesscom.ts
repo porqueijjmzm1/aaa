@@ -26,7 +26,8 @@ async function getJson<T>(url: string): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const res = await fetch(url);
+      // "no-cache": sempre confere com o Chess.com (o navegador podia devolver uma lista velha, sem as partidas novas)
+      const res = await fetch(url, { cache: "no-cache" });
       if (res.status === 404) throw new UserNotFoundError(url);
       if (res.status === 429) {
         await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
@@ -124,8 +125,12 @@ export async function fetchGamePgn(game: GameRecord, user: string): Promise<stri
     const d = new Date(game.endTime);
     archive = `${API}/player/${encodeURIComponent(user.toLowerCase())}/games/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
   }
-  const games = await getMonth(archive);
-  const found = games.find((g) => g.url === game.url);
+  let found = (await getMonth(archive)).find((g) => g.url === game.url);
+  if (!found) {
+    // o mês guardado pode ser de antes da partida: baixa de novo
+    monthCache.delete(archive);
+    found = (await getMonth(archive)).find((g) => g.url === game.url);
+  }
   if (!found?.pgn) throw new Error("game not found");
   return found.pgn;
 }

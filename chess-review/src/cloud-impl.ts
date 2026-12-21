@@ -14,7 +14,7 @@ import { firebaseConfig } from "./firebase-config";
 import { setCloudState } from "./cloud";
 import {
   getGames, getPuzzles, getReview, getStats, getUser, localMainAt, onLocalChange, quietly, reviewIds, saveGames, savePuzzles,
-  saveReview, saveSettings, saveStats, setUser, settings, type GameRecord, type GameReview, type Puzzle, type Settings, type Stats,
+  saveReview, saveSettings, REVIEW_VERSION, saveStats, setUser, settings, type GameRecord, type GameReview, type Puzzle, type Settings, type Stats,
 } from "./storage";
 import { lang } from "./i18n";
 
@@ -139,20 +139,21 @@ async function pullAndMerge() {
   // revisões: baixa as que faltam aqui, envia as que faltam lá
   const index = remote.reviews ?? {};
   const local = new Set(reviewIds());
-  const games = getGames();
-  let gamesChanged = false;
   for (const [docId, gameId] of Object.entries(index)) {
     if (local.has(gameId) && getReview(gameId)) continue;
     const r = await getDoc(doc(db, "users", uid, "reviews", docId));
     if (!r.exists()) continue;
     const data = r.data() as { review: GameReview; game?: GameRecord };
+    if (data.review?.v !== REVIEW_VERSION) continue; // revisão antiga: será refeita ao abrir
     quietly(() => saveReview(gameId, data.review));
+    // relê a lista agora (a sincronização com o Chess.com pode ter acrescentado partidas enquanto baixávamos)
+    const games = getGames();
     const i = games.findIndex((g) => g.id === gameId);
     if (i >= 0) games[i] = { ...games[i], status: "analyzed", accuracy: data.review.acc };
     else if (data.game) games.push({ ...data.game, status: "analyzed", accuracy: data.review.acc });
-    gamesChanged = true;
+    else continue;
+    saveGames(games);
   }
-  if (gamesChanged) saveGames(games);
   for (const gameId of local) if (!Object.values(index).includes(gameId) && getReview(gameId)) dirty.reviews.add(gameId);
   dirty.main = true;
   await push();
