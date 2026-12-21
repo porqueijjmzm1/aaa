@@ -1,5 +1,6 @@
 // Tela "Partidas": todas as partidas sincronizadas, taxa de vitórias e gráfico de rating no tempo.
 import { lang, locale, t } from "./i18n";
+import { animate } from "./anim";
 import { getGames, getReview, getUser, type GameRecord, type TimeClass } from "./storage";
 import { isSyncing, syncGames, syncState, onSync } from "./sync";
 
@@ -60,10 +61,10 @@ function winrateHtml(list: GameRecord[]) {
       <div class="wr-bar small">${seg(ww, dd, ll, tot)}</div><span class="muted">${pct(ww, tot)}% · ${tot}</span></div>`;
   };
   const seg = (a: number, b: number, c2: number, tot: number) =>
-    tot ? `<i class="w" style="width:${(a / tot) * 100}%"></i><i class="d" style="width:${(b / tot) * 100}%"></i><i class="l" style="width:${(c2 / tot) * 100}%"></i>` : "";
+    tot ? `<i class="w" style="width:0" data-w="${(a / tot) * 100}%"></i><i class="d" style="width:0" data-w="${(b / tot) * 100}%"></i><i class="l" style="width:0" data-w="${(c2 / tot) * 100}%"></i>` : "";
   return `
     <div class="card-title">${L("Taxa de vitórias", "Win rate")}</div>
-    <div class="wr-big"><b>${list.length ? pct(w) : 0}%</b><span class="muted">${list.length} ${L("partidas", "games")}</span></div>
+    <div class="wr-big"><b data-count="${list.length ? pct(w) : 0}" data-suffix="%">0%</b><span class="muted">${list.length} ${L("partidas", "games")}</span></div>
     <div class="wr-bar">${seg(w, d, l, list.length)}</div>
     <div class="wr-legend">
       <span><i class="w"></i>${L("Vitórias", "Wins")} <b>${w}</b> (${pct(w)}%)</span>
@@ -107,9 +108,12 @@ function eloHeader(list: GameRecord[]) {
     .join("");
 }
 
-function drawElo(box: HTMLElement, list: GameRecord[]) {
+function drawElo(box: HTMLElement, list: GameRecord[], fromResize = false) {
   const ss = series(list);
   const W = Math.max(280, box.clientWidth);
+  if (fromResize && box.dataset.w === String(W)) return; // mesmo tamanho: não redesenha (nem reanima)
+  box.dataset.w = String(W);
+  const intro = !fromResize;
   const H = 230;
   const pl = 44, pr = 12, pt = 12, pb = 26;
   if (!ss.length || ss.every((s) => s.pts.length < 2)) {
@@ -134,8 +138,8 @@ function drawElo(box: HTMLElement, list: GameRecord[]) {
   const paths = ss
     .map((s) => {
       const d = s.pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.r).toFixed(1)}`).join("");
-      const area = ss.length === 1 ? `<path d="${d}L${x(s.pts[s.pts.length - 1].t)},${H - pb}L${x(s.pts[0].t)},${H - pb}Z" fill="url(#eloFill)"/>` : "";
-      return `${area}<path d="${d}" fill="none" stroke="${TC_COLOR[s.tc]}" stroke-width="2.4" stroke-linejoin="round"/>`;
+      const area = ss.length === 1 ? `<path class="elo-area" d="${d}L${x(s.pts[s.pts.length - 1].t)},${H - pb}L${x(s.pts[0].t)},${H - pb}Z" fill="url(#eloFill)"/>` : "";
+      return `${area}<path class="${intro ? "draw" : ""}" d="${d}" fill="none" stroke="${TC_COLOR[s.tc]}" stroke-width="2.4" stroke-linejoin="round"/>`;
     })
     .join("");
   const col = ss.length === 1 ? TC_COLOR[ss[0].tc] : "#81b64c";
@@ -143,6 +147,11 @@ function drawElo(box: HTMLElement, list: GameRecord[]) {
     <defs><linearGradient id="eloFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
     ${grid}${paths}<line id="eloCur" y1="${pt}" y2="${H - pb}" class="ecur" style="display:none"/><g id="eloDots"></g></svg>
     <div class="elo-tip hidden" id="eloTip"></div>`;
+  if (intro) {
+    box.classList.remove("in", "reveal");
+    box.classList.add("reveal");
+    animate(box.parentElement ?? box);
+  } else box.classList.add("in");
   const svg = box.querySelector("svg")!;
   const tip = box.querySelector("#eloTip") as HTMLElement;
   const cur = box.querySelector("#eloCur") as SVGLineElement;
@@ -231,7 +240,7 @@ export function gamesView(v: HTMLElement) {
             <div class="elo-stats">${eloHeader(inPeriod)}</div>
             <div class="elo-box" id="eloBox"></div>
           </div>
-          <div class="pcard wr-card">${winrateHtml(inPeriod)}</div>
+          <div class="pcard wr-card reveal">${winrateHtml(inPeriod)}</div>
         </div>
         <div class="filters row">
           <input id="search" placeholder="🔎 ${L("Buscar adversário…", "Search opponent…")}" value="${esc(state.search)}"/>
@@ -244,9 +253,10 @@ export function gamesView(v: HTMLElement) {
         ${games.length === 0 && !syncing ? `<p class="muted">${L("Nenhuma partida ainda. Clique em sincronizar.", "No games yet. Click sync.")}</p>` : ""}
       </section>`;
     const box = v.querySelector("#eloBox") as HTMLElement;
+    animate(v.querySelector(".prof-grid")!);
     drawElo(box, inPeriod);
     ro?.disconnect();
-    ro = new ResizeObserver(() => drawElo(box, filtered(getGames())));
+    ro = new ResizeObserver(() => drawElo(box, filtered(getGames()), true));
     ro.observe(box);
     renderList();
     v.querySelectorAll<HTMLElement>("[data-tc]").forEach((a) => (a.onclick = () => { state.tc = a.dataset.tc as TcFilter; state.shown = 50; render(); }));

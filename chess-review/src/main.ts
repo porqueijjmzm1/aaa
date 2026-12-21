@@ -1,10 +1,9 @@
 import "./style.css";
 import { t, locale } from "./i18n";
 import {
-  getUser, setUser, getGames, getPuzzles, getStats, settings, saveSettings, resetAll, getLastSync, type Puzzle,
+  getUser, getPuzzles, settings, saveSettings, resetAll, getLastSync,
 } from "./storage";
 import { syncGames, onSync, syncState, stopAnalysis, type SyncState } from "./sync";
-import { checkUser, UserNotFoundError } from "./chesscom";
 import { Trainer } from "./trainer";
 import { gamesView } from "./games";
 import { ReviewView } from "./review";
@@ -12,9 +11,9 @@ import { isDone, isNew } from "./srs";
 import { unlockAudio, play } from "./sound";
 import { speak, voices, figurine } from "./coach";
 import { onVoiceStatus, prepareNeural } from "./voice";
-import { coachAvatar } from "./avatar";
 import { installIconSprite, clsIcon } from "./icons";
 import { accountView, accountChipHtml } from "./account";
+import { homeView } from "./home";
 import { cloudAvailable, initCloud } from "./cloud";
 
 const app = document.getElementById("app")!;
@@ -84,153 +83,11 @@ function renderSyncBar(s: SyncState) {
   bar.querySelector("span")!.textContent = s.message;
 }
 let lastPhase = "";
-let lastFound = 0;
 onSync((s) => {
   renderSyncBar(s);
   if (s.phase === "done" && lastPhase !== "done" && s.newPuzzles > 0) play("notify");
-  const home = document.getElementById("homeProgress");
-  // atualiza o painel inicial quando muda a fase ou aparecem puzzles novos
-  if (home && (s.phase !== lastPhase || s.newPuzzles !== lastFound)) homeView(document.getElementById("view")!);
-  else if (home) renderHomeProgress(s);
   lastPhase = s.phase;
-  lastFound = s.newPuzzles;
 });
-
-// ---------- home ----------
-function homeView(v: HTMLElement) {
-  const user = getUser();
-  if (!user) {
-    v.innerHTML = `
-      <section class="hero">
-        <div class="hero-text">
-          <h1>${t("appName")}</h1>
-          <p class="lead">${t("tagline")}</p>
-          <form id="userForm" class="user-form">
-            <label for="u">${t("usernameLabel")}</label>
-            <div class="row">
-              <input id="u" autocomplete="off" spellcheck="false" placeholder="${t("usernamePlaceholder")}" required />
-              <button class="btn primary" type="submit">${t("syncBtn")}</button>
-            </div>
-            <p class="error" id="err"></p>
-          </form>
-          ${cloudAvailable() ? `<p class="muted have-acc">${settings().lang === "pt" ? "Já tem conta?" : "Have an account?"} <a href="#/account">${settings().lang === "pt" ? "Entre para recuperar seu progresso" : "Sign in to restore your progress"}</a></p>` : ""}
-        </div>
-        <div class="hero-coach">
-          <div class="hero-avatar">${coachAvatar("big")}</div>
-          <div class="bubble"><p>${settings().lang === "pt" ? "E aí! Eu sou o Léo, seu treinador. Me diz seu usuário do Chess.com que eu vou analisar suas partidas e transformar cada erro em treino!" : "Hey! I'm Leo, your coach. Tell me your Chess.com username and I'll turn every mistake into training!"}</p></div>
-        </div>
-        <ol class="how">
-          <h3>${t("howTitle")}</h3>
-          <li><span>1</span>${t("how1")}</li>
-          <li><span>2</span>${t("how2")}</li>
-          <li><span>3</span>${t("how3")}</li>
-          <li><span>4</span>${t("how4")}</li>
-        </ol>
-      </section>`;
-    const form = v.querySelector("#userForm") as HTMLFormElement;
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      const input = (v.querySelector("#u") as HTMLInputElement).value.trim();
-      const err = v.querySelector("#err")!;
-      const btn = form.querySelector("button")!;
-      if (!input) return;
-      btn.disabled = true;
-      err.textContent = "";
-      try {
-        const name = await checkUser(input);
-        setUser(name || input);
-        speak(t("fetchingArchives", { user: name || input }));
-        void syncGames(getUser()).catch(() => undefined);
-        location.hash = "#/games";
-      } catch (e2) {
-        err.textContent = e2 instanceof UserNotFoundError ? t("userNotFound") : t("networkError");
-        btn.disabled = false;
-      }
-    };
-    return;
-  }
-
-  const puzzles = getPuzzles();
-  const games = getGames();
-  const st = getStats();
-  const done = puzzles.filter(isDone).length;
-  const fresh = puzzles.filter(isNew).length;
-  const pending = puzzles.length - done;
-  const lastGame = [...games].sort((a, b) => b.endTime - a.endTime)[0];
-  v.innerHTML = `
-    <section class="dash">
-      <div class="dash-head">
-        <div class="dash-hello">
-          <div class="avatar">${coachAvatar()}</div>
-          <div>
-          <h1>${settings().lang === "pt" ? "E aí" : "Hey"}, ${esc(user)}!</h1>
-          <p class="muted">${games.filter((g) => g.status === "analyzed").length}/${games.length} ${t("navGames").toLowerCase()} · ${t("puzzlesFound", { n: puzzles.length })}</p>
-          </div>
-        </div>
-        <div class="row">
-          <a class="btn big" href="#/games">♟ ${t("allGames")}</a>
-          ${lastGame ? `<a class="btn big" href="#/review/${encodeURIComponent(lastGame.id)}">📋 ${t("reviewLast")}</a>` : ""}
-          <a class="btn primary big" href="#/train">${puzzles.length ? t("continueTraining") : t("startTraining")} →</a>
-        </div>
-      </div>
-      <div class="cards">
-        <div class="card"><b>${pending}</b><span>${t("pendingCount")}</span></div>
-        <div class="card"><b>${fresh}</b><span>${t("newCount")}</span></div>
-        <div class="card"><b>${done}</b><span>${t("doneCount")}</span></div>
-        <div class="card"><b>${st.bestStreak}🔥</b><span>${t("streak")}</span></div>
-      </div>
-      <div class="sync-panel">
-        <div id="homeProgress"></div>
-        <div class="row">
-          <button class="btn" id="syncBtn">⟳ ${t("syncNew")}</button>
-          <button class="btn ghost hidden" id="stopBtn">⏸ ${t("stopAnalysis")}</button>
-          <button class="btn ghost" id="changeUser">${t("changeUser")}</button>
-        </div>
-      </div>
-      ${breakdown(puzzles)}
-    </section>`;
-  renderHomeProgress(syncState());
-  v.querySelector<HTMLButtonElement>("#syncBtn")!.onclick = () => void syncGames(user).catch(() => undefined);
-  v.querySelector<HTMLButtonElement>("#stopBtn")!.onclick = () => stopAnalysis();
-  v.querySelector<HTMLButtonElement>("#changeUser")!.onclick = () => {
-    if (!confirm(t("resetConfirm"))) return;
-    stopAnalysis();
-    resetAll();
-    route();
-  };
-}
-
-function breakdown(puzzles: Puzzle[]) {
-  if (!puzzles.length) return "";
-  const by = (f: (p: Puzzle) => string) => puzzles.reduce<Record<string, number>>((a, p) => ((a[f(p)] = (a[f(p)] ?? 0) + 1), a), {});
-  const sev = by((p) => p.severity);
-  const phase = by((p) => p.phase);
-  const phaseName: Record<string, [string, string]> = { opening: ["Abertura", "Opening"], middlegame: ["Meio-jogo", "Middlegame"], endgame: ["Final", "Endgame"] };
-  const pt = settings().lang === "pt";
-  const bar = (label: string, n: number, cls = "") =>
-    `<div class="hbar"><span>${label}</span><div><i class="${cls}" style="width:${(n / puzzles.length) * 100}%"></i></div><b>${n}</b></div>`;
-  return `<div class="breakdown">
-    <div>${bar(t("blunder"), sev.blunder ?? 0, "blunder")}${bar(t("mistake"), sev.mistake ?? 0, "mistake")}${bar(t("inaccuracy"), sev.inaccuracy ?? 0, "inaccuracy")}</div>
-    <div>${["opening", "middlegame", "endgame"].map((k) => bar(phaseName[k][pt ? 0 : 1], phase[k] ?? 0)).join("")}</div>
-  </div>`;
-}
-
-function renderHomeProgress(s: SyncState) {
-  const el = document.getElementById("homeProgress");
-  if (!el) return;
-  const active = s.phase === "fetching" || s.phase === "analyzing";
-  const frac = s.gameTotal ? (s.gameIndex - 1 + (s.plies ? s.ply / s.plies : 0)) / s.gameTotal : 0;
-  el.innerHTML = active
-    ? `<div class="progress"><div style="width:${Math.round(frac * 100)}%"></div></div><p><span class="spinner"></span> ${s.message} · <b>${t("puzzlesFound", { n: s.newPuzzles })}</b></p>`
-    : s.message
-      ? `<p class="${s.phase === "error" ? "error" : "ok"}">${s.message}</p>`
-      : getLastSync()
-        ? `<p class="muted">⟳ ${new Date(getLastSync()).toLocaleString(locale())}</p>`
-        : "";
-  document.getElementById("stopBtn")?.classList.toggle("hidden", s.phase !== "analyzing");
-  const sb = document.getElementById("syncBtn") as HTMLButtonElement | null;
-  if (sb) sb.disabled = active;
-}
 
 // ---------- lista de puzzles ----------
 function puzzlesView(v: HTMLElement) {
