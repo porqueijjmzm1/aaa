@@ -18,6 +18,13 @@ export interface Settings {
   boardTheme: "green" | "brown" | "blue";
   narration: "all" | "errors" | "off"; // narração na revisão de partidas
   voiceEngine: "neural" | "system"; // voz neural (natural) ou do sistema
+  statsRange: StatsRange; // período das estatísticas (taxa de vitórias, rating, resultados)
+}
+
+export interface StatsRange {
+  mode: "all" | "7" | "30" | "90" | "365" | "since" | "custom";
+  from?: number; // "since": momento em que começou a contar; "custom": início
+  to?: number; // "custom": fim (inclusive, fim do dia)
 }
 
 export interface GameRecord {
@@ -149,6 +156,7 @@ const defaultSettings: Settings = {
   boardTheme: "green",
   narration: "all",
   voiceEngine: "neural",
+  statsRange: { mode: "all" },
 };
 
 // ---------- avisos de mudança (para a sincronização da conta) ----------

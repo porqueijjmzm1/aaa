@@ -10,6 +10,7 @@ import { clsIcon } from "./icons";
 import { cloudAvailable } from "./cloud";
 import { animate } from "./anim";
 import { Board } from "./board";
+import { bindRangeControl, getRange, inRange, rangeBounds, rangeControlHtml, rangeLabel } from "./range";
 
 const L = (pt: string, en: string) => (lang() === "pt" ? pt : en);
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -256,14 +257,29 @@ function dashboard(v: HTMLElement) {
   const done = puzzles.filter(isDone).length;
   const pending = puzzles.length - done;
   const last = games[0];
-  const w = games.filter((g) => g.result === "win").length;
-  const d = games.filter((g) => g.result === "draw").length;
-  const l = games.filter((g) => g.result === "loss").length;
-  const wr = games.length ? Math.round((w / games.length) * 100) : 0;
-  const rs = ratingSeries(games);
-  const cur = rs ? rs.pts[rs.pts.length - 1].r : 0;
-  const delta = rs && rs.pts.length > 1 ? cur - rs.pts[0].r : 0;
-  const analyzed = games.filter((g) => g.status === "analyzed").length;
+  // estatísticas só do período escolhido (ex.: "começar a contar agora")
+  const range = getRange();
+  const ranged = games.filter((g) => inRange(g.endTime, range));
+  const w = ranged.filter((g) => g.result === "win").length;
+  const d = ranged.filter((g) => g.result === "draw").length;
+  const l = ranged.filter((g) => g.result === "loss").length;
+  const wr = ranged.length ? Math.round((w / ranged.length) * 100) : 0;
+  const rsAll = ratingSeries(games);
+  const cur = rsAll ? rsAll.pts[rsAll.pts.length - 1].r : 0;
+  let rs = rsAll;
+  let delta = 0;
+  if (rsAll) {
+    const { from } = rangeBounds(range);
+    const allPts = games.filter((g) => g.timeClass === rsAll.tc && g.userRating).sort((a, b) => a.endTime - b.endTime).map((g) => ({ t: g.endTime, r: g.userRating }));
+    const before = allPts.filter((p) => p.t < from).pop(); // rating de quando começou o período
+    const inside = allPts.filter((p) => inRange(p.t, range));
+    const pts = [...(before && range.mode !== "all" ? [before] : []), ...inside].slice(-80);
+    rs = { tc: rsAll.tc, pts };
+    const base = pts[0]?.r ?? cur;
+    delta = pts.length ? pts[pts.length - 1].r - base : 0;
+  }
+  const analyzed = ranged.filter((g) => g.status === "analyzed").length;
+  const emptyRange = range.mode !== "all" && !ranged.length;
   const sev = (s: string) => puzzles.filter((p) => p.severity === s).length;
   const phase = (s: string) => puzzles.filter((p) => p.phase === s).length;
   const pct = (n: number) => `${puzzles.length ? (n / puzzles.length) * 100 : 0}%`;
@@ -287,10 +303,15 @@ function dashboard(v: HTMLElement) {
         <div class="d-sync" id="homeProgress"></div>
       </div>
 
+      <div class="d-statsbar">
+        <h2>${L("Estatísticas", "Stats")}</h2>
+        ${rangeControlHtml()}
+      </div>
+      ${emptyRange ? `<div class="d-range-empty reveal">⏱ ${range.mode === "since" ? L("Contando do zero! Jogue partidas no Chess.com e clique em <b>Buscar novas partidas</b>: só elas vão entrar nas estatísticas.", "Counting from zero! Play on Chess.com and click <b>Fetch new games</b>: only those will count.") : L("Nenhuma partida neste período.", "No games in this period.")}</div>` : ""}
       <div class="d-tiles">
-        <div class="tile reveal"><span class="tile-ic">♟</span><b data-count="${games.length}">0</b><span>${L("partidas", "games")}</span><small class="muted">${analyzed} ${L("analisadas", "analyzed")}</small></div>
+        <div class="tile reveal"><span class="tile-ic">♟</span><b data-count="${ranged.length}">0</b><span>${L("partidas", "games")}</span><small class="muted">${analyzed} ${L("analisadas", "analyzed")}</small></div>
         <div class="tile reveal"><span class="tile-ic">🏆</span><b data-count="${wr}" data-suffix="%">0%</b><span>${L("taxa de vitórias", "win rate")}</span><small class="muted">${w}V · ${d}E · ${l}D</small></div>
-        <div class="tile reveal"><span class="tile-ic" style="color:${rs ? TC_COLOR[rs.tc] : ""}">${rs ? TC_ICON[rs.tc] : "📈"}</span><b data-count="${cur}" data-from="${Math.max(0, cur - 120)}">0</b><span>${L("rating", "rating")} ${rs ? t(rs.tc).toLowerCase() : ""}</span><small class="${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)}</small></div>
+        <div class="tile reveal"><span class="tile-ic" style="color:${rs ? TC_COLOR[rs.tc] : ""}">${rs ? TC_ICON[rs.tc] : "📈"}</span><b data-count="${cur}" data-from="${Math.max(0, cur - 120)}">0</b><span>${L("rating", "rating")} ${rs ? t(rs.tc).toLowerCase() : ""}</span><small class="${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)} <span class="muted">${range.mode === "all" ? "" : L("no período", "in period")}</span></small></div>
         <div class="tile reveal"><span class="tile-ic">🔥</span><b data-count="${st.streak}">0</b><span>${L("sequência de acertos", "solve streak")}</span><small class="muted">${L("recorde", "best")} ${st.bestStreak}</small></div>
       </div>
 
@@ -313,10 +334,11 @@ function dashboard(v: HTMLElement) {
           <div class="dcard-h"><h3>📈 ${L("Rating", "Rating")} ${rs ? `<span class="muted small">${t(rs.tc)}</span>` : ""}</h3><a href="#/games" class="small">${L("detalhes", "details")} →</a></div>
           <div class="d-rating-now"><b data-count="${cur}" data-from="${Math.max(0, cur - 120)}">0</b><span class="${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)}</span></div>
           ${rs ? sparkline(rs.pts, TC_COLOR[rs.tc]) : ""}
+          <span class="muted small">${rangeLabel(range)}</span>
         </div>
 
         <div class="dcard reveal d-results">
-          <div class="dcard-h"><h3>🏆 ${L("Resultados", "Results")}</h3></div>
+          <div class="dcard-h"><h3>🏆 ${L("Resultados", "Results")}</h3><span class="muted small">${rangeLabel(range)}</span></div>
           <div class="donut-wrap">${donut(w, d, l)}<div class="donut-c"><b data-count="${wr}" data-suffix="%">0%</b><span>${L("vitórias", "wins")}</span></div></div>
           <div class="legend">
             <span><i class="w"></i>${L("Vitórias", "Wins")} <b>${w}</b></span>
@@ -343,6 +365,7 @@ function dashboard(v: HTMLElement) {
       </div>
     </section>`;
   renderHomeProgress(syncState());
+  bindRangeControl(v, () => dashboard(v));
   animate(v);
 }
 

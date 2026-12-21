@@ -1,6 +1,7 @@
 // Tela "Partidas": todas as partidas sincronizadas, taxa de vitórias e gráfico de rating no tempo.
 import { lang, locale, t } from "./i18n";
 import { animate } from "./anim";
+import { bindRangeControl, getRange, inRange, rangeControlHtml, rangeLabel } from "./range";
 import { getGames, getReview, getUser, type GameRecord, type TimeClass } from "./storage";
 import { isSyncing, syncGames, syncState, onSync } from "./sync";
 
@@ -10,10 +11,9 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 const TC_COLOR: Record<TimeClass, string> = { rapid: "#81b64c", blitz: "#f7c045", bullet: "#ec8a54", daily: "#6f9bbd" };
 const TC_ICON: Record<TimeClass, string> = { rapid: "⏱", blitz: "⚡", bullet: "•", daily: "☀" };
-const PERIODS: [number, string, string][] = [[30, "30 dias", "30 days"], [90, "90 dias", "90 days"], [365, "1 ano", "1 year"], [0, "Tudo", "All"]];
 
 let ro: ResizeObserver | null = null;
-const state = { tc: "all" as TcFilter, period: 0, result: "all", search: "", shown: 50 };
+const state = { tc: "all" as TcFilter, result: "all", search: "", shown: 50 };
 
 function howLabel(how?: string): string {
   const m: Record<string, [string, string]> = {
@@ -44,8 +44,8 @@ function tcLabel(g: GameRecord): string {
 }
 
 function filtered(games: GameRecord[], withPeriod = true) {
-  const cutoff = state.period ? Date.now() - state.period * 86_400_000 : 0;
-  return games.filter((g) => (state.tc === "all" || g.timeClass === state.tc) && (!withPeriod || g.endTime >= cutoff));
+  const r = getRange();
+  return games.filter((g) => (state.tc === "all" || g.timeClass === state.tc) && (!withPeriod || inRange(g.endTime, r)));
 }
 
 // ---------- taxa de vitórias ----------
@@ -63,7 +63,7 @@ function winrateHtml(list: GameRecord[]) {
   const seg = (a: number, b: number, c2: number, tot: number) =>
     tot ? `<i class="w" style="width:0" data-w="${(a / tot) * 100}%"></i><i class="d" style="width:0" data-w="${(b / tot) * 100}%"></i><i class="l" style="width:0" data-w="${(c2 / tot) * 100}%"></i>` : "";
   return `
-    <div class="card-title">${L("Taxa de vitórias", "Win rate")}</div>
+    <div class="card-title">${L("Taxa de vitórias", "Win rate")} <span class="muted small">· ${rangeLabel()}</span></div>
     <div class="wr-big"><b data-count="${list.length ? pct(w) : 0}" data-suffix="%">0%</b><span class="muted">${list.length} ${L("partidas", "games")}</span></div>
     <div class="wr-bar">${seg(w, d, l, list.length)}</div>
     <div class="wr-legend">
@@ -236,7 +236,7 @@ export function gamesView(v: HTMLElement) {
         <div class="prof-grid">
           <div class="pcard elo-card">
             <div class="card-title row"><span>${L("Rating ao longo do tempo", "Rating over time")}</span>
-              <span class="periods">${PERIODS.map(([d, p, e]) => `<a href="javascript:void 0" data-period="${d}" class="${state.period === d ? "on" : ""}">${L(p, e)}</a>`).join("")}</span></div>
+              ${rangeControlHtml()}</div>
             <div class="elo-stats">${eloHeader(inPeriod)}</div>
             <div class="elo-box" id="eloBox"></div>
           </div>
@@ -260,7 +260,7 @@ export function gamesView(v: HTMLElement) {
     ro.observe(box);
     renderList();
     v.querySelectorAll<HTMLElement>("[data-tc]").forEach((a) => (a.onclick = () => { state.tc = a.dataset.tc as TcFilter; state.shown = 50; render(); }));
-    v.querySelectorAll<HTMLElement>("[data-period]").forEach((a) => (a.onclick = () => { state.period = Number(a.dataset.period); render(); }));
+    bindRangeControl(v, () => render());
     const search = v.querySelector("#search") as HTMLInputElement;
     search.oninput = () => { state.search = search.value; state.shown = 50; renderList(); };
     (v.querySelector("#resultSel") as HTMLSelectElement).onchange = (e) => { state.result = (e.target as HTMLSelectElement).value; state.shown = 50; renderList(); };
