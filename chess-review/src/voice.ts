@@ -166,7 +166,7 @@ async function speakNeural(text: string, my: number): Promise<void> {
       src.start();
     });
     if (my !== token) return;
-    await new Promise((r) => setTimeout(r, 90));
+    await new Promise((r) => setTimeout(r, 40));
   }
   cancelAnimationFrame(levelRaf);
   emitLevel(0, false);

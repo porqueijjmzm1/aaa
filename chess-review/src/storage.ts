@@ -10,6 +10,7 @@ export interface Settings {
   voice: boolean;
   voiceURI: string; // "" = padrão
   voiceRate: number; // 0.6..1.6
+  rate2?: boolean; // já migrou para a velocidade padrão nova
   depth: number;
   includeInaccuracies: boolean;
   timeClasses: TimeClass[];
@@ -147,7 +148,7 @@ const defaultSettings: Settings = {
   volume: 0.7,
   voice: true,
   voiceURI: "",
-  voiceRate: 1.05,
+  voiceRate: 1.2,
   depth: 16,
   includeInaccuracies: false,
   timeClasses: ["bullet", "blitz", "rapid", "daily"],
@@ -268,6 +269,11 @@ export function settings(): Settings {
   if (!settingsCache) {
     settingsCache = { ...defaultSettings, ...read<Partial<Settings>>(K.settings, {}) };
     if (settingsCache.depth < 16) settingsCache.depth = 16; // profundidade antiga (12) era rasa demais
+    if (!settingsCache.rate2) {
+      // velocidade padrão antiga (1,05×) era lenta: quem não mexeu passa para a nova
+      if (Math.abs(settingsCache.voiceRate - 1.05) < 0.001) settingsCache.voiceRate = 1.2;
+      settingsCache.rate2 = true;
+    }
   }
   return settingsCache;
 }
