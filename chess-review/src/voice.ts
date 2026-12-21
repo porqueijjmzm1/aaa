@@ -97,10 +97,20 @@ function synth(text: string): Promise<{ pcm: Float32Array; sampleRate: number }>
 
 /** Divide o texto em frases curtas para começar a falar logo. */
 function sentences(text: string): string[] {
-  return text
-    .split(/(?<=[.!?…])\s+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  const out: string[] = [];
+  for (const raw of text.split(/(?<=[.!?…])\s+/)) {
+    let s = raw.trim();
+    // frases longas são quebradas em vírgulas/dois-pontos: o primeiro pedaço sai mais rápido
+    while (s.length > 70) {
+      const cut = [...s.slice(20, 70).matchAll(/[,:;]\s/g)].pop();
+      if (!cut || cut.index === undefined) break;
+      const at = 20 + cut.index + 1;
+      out.push(s.slice(0, at).trim());
+      s = s.slice(at).trim();
+    }
+    if (s) out.push(s);
+  }
+  return out;
 }
 
 export function stopVoice() {
@@ -166,7 +176,7 @@ async function speakNeural(text: string, my: number): Promise<void> {
       src.start();
     });
     if (my !== token) return;
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, /[,:;]$/.test(parts[i]) ? 0 : 25));
   }
   cancelAnimationFrame(levelRaf);
   emitLevel(0, false);

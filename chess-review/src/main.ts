@@ -138,7 +138,7 @@ function settingsView(v: HTMLElement) {
       <div class="field ${s.voiceEngine === "neural" ? "hidden" : ""}"><label>${t("voiceName")}</label>
         <select data-k="voiceURI"><option value="">${t("voiceDefault")}</option>${vs.map((x) => `<option value="${esc(x.voiceURI)}" ${x.voiceURI === s.voiceURI ? "selected" : ""}>${esc(x.name)} (${x.lang})</option>`).join("")}</select></div>
       <div class="field"><label>${t("voiceRate")} <b id="rateV">${s.voiceRate.toFixed(2)}×</b></label>
-        <input type="range" min="0.6" max="1.6" step="0.05" data-k="voiceRate" value="${s.voiceRate}"/></div>
+        <input type="range" min="0.8" max="2.2" step="0.05" data-k="voiceRate" value="${s.voiceRate}"/></div>
       <div class="field"><label>${t("boardTheme")}</label>
         <select data-k="boardTheme">${["green", "brown", "blue"].map((x) => `<option ${x === s.boardTheme ? "selected" : ""}>${x}</option>`).join("")}</select></div>
       <hr/>
