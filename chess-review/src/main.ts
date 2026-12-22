@@ -256,3 +256,7 @@ autoSync(60_000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") autoSync(2 * 60_000);
 });
+// o Chess.com às vezes demora para publicar partidas novas: com a aba aberta, confere de novo a cada 3 min
+setInterval(() => {
+  if (document.visibilityState === "visible") autoSync(3 * 60_000);
+}, 60_000);
