@@ -3,6 +3,7 @@ import { typeHtml, typeText } from "./typewriter";
 import { lang, locale, t } from "./i18n";
 import { getGames, getPuzzles, getStats, getUser, getLastSync, getReview, setUser, type GameRecord, type TimeClass, type MoveClass } from "./storage";
 import { syncGames, syncState, onSync, type SyncState } from "./sync";
+import { lastFetch } from "./chesscom";
 import { checkUser, UserNotFoundError } from "./chesscom";
 import { isDone } from "./srs";
 import { speak } from "./coach";
@@ -382,7 +383,13 @@ export function renderHomeProgress(s: SyncState) {
   const newest = getGames().reduce((m, g) => Math.max(m, g.endTime), 0);
   el.innerHTML = active
     ? `<span class="spinner"></span> <span>${esc(s.message)}</span>`
-    : `<span class="muted">${last ? `${L("Atualizado", "Updated")} ${fmtWhen(last)}` : ""}${newest ? ` · ${L("última partida", "last game")} ${fmtWhen(newest)}` : ""}${s.phase === "done" || s.phase === "error" ? ` · ${esc(s.message)}` : ""}</span>
+    : `<span class="muted">${last ? `${L("Atualizado", "Updated")} ${fmtWhen(last)}` : ""}${newest ? ` · ${L("última partida", "last game")} ${fmtWhen(newest)}` : ""}${s.phase === "done" || s.phase === "error" ? ` · ${esc(s.message)}` : ""}${
+         lastFetch.at
+           ? `<br><small>${L("Chess.com", "Chess.com")} (${esc(lastFetch.user)}, ${lastFetch.month}): ${lastFetch.total} ${L("partidas no mês", "games this month")}${
+               lastFetch.newest ? `, ${L("a mais recente em", "newest")} ${fmtWhen(lastFetch.newest)}` : ""
+             }${lastFetch.skipped ? ` · ${lastFetch.skipped} ${L("de variantes (ignoradas)", "variant games (skipped)")}` : ""}</small>`
+           : ""
+       }</span>
        <button class="btn small" id="syncBtn">⟳ ${t("syncNew")}</button>`;
   const sb = el.querySelector<HTMLButtonElement>("#syncBtn");
   if (sb) sb.onclick = () => void syncGames(getUser()).catch(() => undefined);

@@ -85,6 +85,9 @@ async function getMonth(url: string): Promise<ApiGame[]> {
  * Em sincronizações seguintes, para assim que encontra meses já conhecidos.
  * `onMonth` recebe as partidas novas de cada mês (para a lista aparecer aos poucos).
  */
+/** O que o Chess.com devolveu no último sync (para diagnosticar partidas que não aparecem). */
+export const lastFetch = { user: "", month: "", newest: 0, total: 0, skipped: 0, at: 0 };
+
 export async function fetchAllGames(
   user: string,
   knownIds: Set<string>,
@@ -102,7 +105,17 @@ export async function fetchAllGames(
     // sem cache aqui: no primeiro sync são todos os meses (só guardamos os dados leves)
     // os dois meses mais recentes mudam: pede a versão mais nova
     const { games } = await getJson<{ games: ApiGame[] }>(i < 2 ? url + bust : url);
-    if (i === 0) monthCache.set(url, games);
+    if (i === 0) {
+      monthCache.set(url, games);
+      Object.assign(lastFetch, {
+        user,
+        month: `${m}/${y}`,
+        newest: games.reduce((mx, g) => Math.max(mx, g.end_time * 1000), 0),
+        total: games.length,
+        skipped: games.filter((g) => g.rules !== "chess" || !g.pgn).length,
+        at: Date.now(),
+      });
+    }
     const fresh: GameRecord[] = [];
     let knownHere = 0;
     for (const g of games) {
